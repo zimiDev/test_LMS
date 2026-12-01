@@ -315,7 +315,7 @@ async function task(name, user, size, start, fn) {
   await context.close();
 }
 await task("O'quvchini topish (bosh sahifadan)", "admin.demo", "desktop", "/dashboard", async (page, act) => {
-  await act.click(page.locator("aside").getByRole("link", { name: "O'quvchilar" }));
+  await act.click(page.getByRole("navigation", { name: "Asosiy navigatsiya" }).getByRole("link", { name: "O'quvchilar", exact: true }));
   await act.fill(page.getByPlaceholder("Ism, telefon yoki ID"), "Saidov Aziz");
   await page.locator("tbody tr").filter({ hasText: "Saidov Aziz" }).first().waitFor();
 });
@@ -334,21 +334,21 @@ await task("Standart to'lov (oyna ochiq)", "admin.demo", "desktop", "/debts", as
 await task("Bugungi davomatni ochish (bosh sahifadan)", "admin.demo", "desktop", "/dashboard", async (page, act) => {
   const direct = page.locator("main").getByRole("link", { name: "Davomat", exact: true });
   if (await direct.count()) await act.click(direct.first());
-  else { await act.click(page.locator("aside").getByRole("link", { name: "Davomat" })); await act.click(page.locator("main a[href^='/lessons/']").first()); }
+  else { await act.click(page.getByRole("navigation", { name: "Asosiy navigatsiya" }).getByRole("link", { name: "Davomat", exact: true })); await act.click(page.locator("main a[href^='/lessons/']").first()); }
   await page.getByText(/O'quvchilar \(\d+\)/).first().waitFor();
 });
 await task("Xona bandligini tekshirish (bosh sahifadan)", "admin.demo", "desktop", "/dashboard", async (page, act) => {
-  await act.click(page.locator("aside").getByRole("link", { name: "Xonalar" }));
+  await act.click(page.getByRole("navigation", { name: "Asosiy navigatsiya" }).getByRole("link", { name: "Xonalar", exact: true }));
   await page.getByText("Bo'sh vaqtlar").first().waitFor();
 });
 await task("Oylik hisobot Excelini yuklab olish (bosh sahifadan)", "director.demo", "desktop", "/dashboard", async (page, act) => {
-  await act.click(page.locator("aside").getByRole("link", { name: "Oylik hisobot" }));
+  await act.click(page.getByRole("navigation", { name: "Asosiy navigatsiya" }).getByRole("link", { name: "Oylik hisobot", exact: true }));
   const dl = page.waitForEvent("download", { timeout: 30000 });
   await act.click(page.locator("tbody tr").first().getByRole("button", { name: /Excel/ }));
   await (await dl).path();
 });
 await task("Yangi o'quvchi + kurs + birinchi to'lov (bosh sahifadan)", "admin.demo", "desktop", "/dashboard", async (page, act) => {
-  await act.click(page.locator("main").getByRole("link", { name: /Yangi o'quvchi/ }));
+  await act.click(page.getByRole("navigation", { name: "Tezkor amallar" }).getByRole("link", { name: /Yangi o'quvchi/ }));
   const dlg = page.locator("[role=dialog]");
   await act.fill(dlg.getByLabel(/^Ism/), "Vaqt");
   await act.fill(dlg.getByLabel(/^Familiya/), "Sinovov");
@@ -375,7 +375,8 @@ for (const [user, paths] of Object.entries(SWEEP)) {
   for (const p of paths) {
     log("sweep:", user, p);
     await page.goto(`${BASE}${p}`); await settle(page);
-    const names = await page.locator("main button:visible:not([aria-pressed=true]):not([aria-checked=true]):not([aria-selected=true]), header button:visible").evaluateAll((els) => [...new Set(els.map((e) => (e.getAttribute("aria-label") || e.textContent || "").trim()).filter(Boolean))]);
+    const IDLE = ":visible:not([aria-pressed=true]):not([aria-checked=true]):not([aria-selected=true]):not([disabled])";
+    const names = await page.locator(`main button${IDLE}, header button${IDLE}`).evaluateAll((els) => [...new Set(els.map((e) => (e.getAttribute("aria-label") || e.textContent || "").trim()).filter(Boolean))]);
     for (const name of names.slice(0, 40)) {
       if (SKIP.test(name)) continue;
       await page.goto(`${BASE}${p}`); await settle(page);
@@ -420,6 +421,19 @@ for (const [user, paths] of Object.entries(SWEEP)) {
     t = Date.now();
     await page.goto(`${BASE}${p}`); await page.locator("main h1").first().waitFor(); await page.waitForLoadState("networkidle");
     report.perf.routes[p] = Date.now() - t;
+  }
+  // In-app navigation (what staff feel): click sidebar links, no page reload, until the new screen has its data.
+  report.perf.spaClicks = {};
+  await page.goto(`${BASE}/dashboard`); await page.waitForLoadState("networkidle");
+  const nav = page.getByRole("navigation", { name: "Asosiy navigatsiya" });
+  for (const name of ["O'quvchilar", "To'lovlar", "Qarzdorlar", "Dars jadvali", "Davomat", "Guruhlar", "Hisobotlar", "Bosh sahifa"]) {
+    const link = nav.getByRole("link", { name, exact: true });
+    if (!(await link.count())) continue;
+    t = Date.now();
+    await link.click();
+    await page.waitForFunction(() => !document.querySelector("main [role=status], main .animate-pulse"), null, { timeout: 10000 }).catch(() => {});
+    await page.waitForLoadState("networkidle");
+    report.perf.spaClicks[name] = Date.now() - t;
   }
   await context.close();
   const d = await session("director.demo", "desktop");

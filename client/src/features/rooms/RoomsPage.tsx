@@ -90,7 +90,7 @@ export default function RoomsPage() {
             <>
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="mr-auto text-lg">{selected.name} <span className="text-[13px] font-normal text-muted-foreground">· {uzDate.range(dates[0], dates[5])} · {selected.equipment}</span></h2>
-                <Button variant="outline" size="sm" onClick={() => setState({ week: mondayOf(todayIso()) })}>Shu hafta</Button>
+                <Button variant="outline" size="sm" disabled={monday === mondayOf(todayIso())} onClick={() => setState({ week: mondayOf(todayIso()) })}>Shu hafta</Button>
                 <Button variant="ghost" size="icon" aria-label="Oldingi hafta" onClick={() => setState({ week: shiftIso(monday, -7) })}><ChevronLeft /></Button>
                 <Button variant="ghost" size="icon" aria-label="Keyingi hafta" onClick={() => setState({ week: shiftIso(monday, 7) })}><ChevronRight /></Button>
                 {can("rooms.write") && <Button variant="ghost" size="sm" onClick={() => setEdit(selected)}>Xonani tahrirlash</Button>}
