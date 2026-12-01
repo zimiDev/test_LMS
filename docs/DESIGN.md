@@ -1,0 +1,103 @@
+# Kingdom Education LMS — design
+
+The UI implements the **Kingdom Education Design System** (tokens in `client/src/index.css`, components in `client/src/components/kit.tsx` and `components/ui/*`). Design-system reference: https://claude.ai/artifact/4xmqQXKJJDFTKmw5LrGrh4 · prototype canvas: https://claude.ai/artifact/CjT1XWSBMpcu4tUzNKDyze. Use Claude Design for new UI/UX concepts; implement them here with the kit below.
+
+## Principles (v2.0 "extreme simplicity")
+
+1. **Built around the job, not the database.** Every role lands on a screen that answers "what do I do now?" (admin: today's lessons, money taken today, who is late paying; teacher: today's lessons; student: next lesson, what to pay and when).
+2. **One window per task.** Registration, payment intake, refunds and corrections each happen in one drawer or dialog, top to bottom, with numbered steps where there is more than one.
+3. **Fewest steps for frequent work.** Payment: *Qarzdorlar → To'lov → "Qarzni to'liq" → method → Saqlash* (4 clicks, receipt ready). The "To'lov" button also sits on every student row and in the student card.
+4. **Computed, never typed.** Debts, deadlines, overdue days and statuses are always shown, never edited. Mistakes are fixed with explicit, recorded actions (Tuzatish, Bekor qilish, Kamaytirish, Qaytarish).
+5. **Hide what is not yours.** Navigation, buttons, columns and tabs a role cannot use are not rendered (not just disabled). Managers and teachers never see a money word.
+6. **No decorative dashboards.** At most 4–6 number tiles per screen; every tile links to the list behind it.
+7. **Phone first for teachers and students:** bottom tabs + "Yana", 44 px touch targets (`pointer-coarse:`), attendance marked with one tap per student.
+
+## Brand and tokens
+
+| Token | Light | Use |
+| --- | --- | --- |
+| `--primary` | purple `#641C6C` (294 59% 27%) | primary buttons, active nav, links, headers of Excel sheets |
+| `--gold` | `#E8B040` | marks only (active tab underline, "next lesson" border) — never body text on light backgrounds |
+| `--destructive` / `--danger-soft` | red | debt, overdue, destructive actions |
+| `--success` / `--success-soft` | green | paid, OK checks |
+| `--warning` / `--warning-soft` | amber | due soon, partial, drafts |
+| Font | Plus Jakarta Sans, 14/20 body, tabular numbers via `.num` | |
+| Radius | 12 px cards (`--radius`), 6 px controls | |
+
+Dark mode mirrors every token (`.dark`). Logo: `attached_assets/kingdom-logo.png` (login, sidebar, receipts).
+
+## Components (kit.tsx)
+
+| Component | Use |
+| --- | --- |
+| `Page`, `PageHeader` (title, subtitle, actions, back link), `Panel`, `Toolbar` | page skeleton |
+| `DataTable` | every list: sortable headers, client or server paging, row click, empty/error/loading states |
+| `SearchInput`, `FilterSelect`, `Segmented` | filters; state kept in the URL (`useUrlState`) so reload/back keeps them |
+| `Field` (labels, hints, errors; `group` for chip pickers), `MoneyInput` (thousand separators while typing) | forms |
+| `Drawer` (records, long forms), `Modal` (one action), `ConfirmDialog` (optional required reason) | overlays |
+| `Kpi`/`KpiRow`, `Stat` | number tiles |
+| `StatusBadge` (enrollment, lesson, attendance), `MoneyBadge` (account, obligation, report), `Money` | status vocabulary |
+| `features/finance/components.tsx`: `PaymentDialog`, `Receipt`, `AccountLine`, `StudentPicker`, `MethodPicker`, `DiscountEditor`, `VoidDialog`, `CorrectDialog`, `AdjustDialog`, `BillingDialog` | all money UI |
+
+## Status vocabulary (one meaning everywhere)
+
+Payment status of a month (`ObligationBadge`) — partial and overdue are independent facts and can show together:
+
+| Badge | Tone | Meaning |
+| --- | --- | --- |
+| To'langan | green | month fully paid |
+| Muddati kelmagan | grey | not due yet (also future months) |
+| Bugun to'lanadi | amber | due date is today |
+| Qisman to'langan | amber | part paid, not late |
+| Muddati o'tgan (+ "qisman" chip) | red | past the deadline; chip when part was paid |
+| Muzlatilgan | grey | frozen, not charged |
+
+Lateness is always written as words: **"12 kun kechikkan"**, "Bugun to'lanadi", "Ertaga", "3 kundan keyin" (`dueText`).
+
+Student account (`MoneyBadge kind="account"`): To'langan · To'lov kutilmoqda · Qarzdor · Avans. Monthly report: Qoralama · Tasdiqlangan · Arxivda · Eskirgan versiya.
+
+## Workspace patterns (v2.1 operational redesign)
+
+| Screen | Pattern |
+| --- | --- |
+| Administrator dashboard | Four large quick actions (filled = primary: *Yangi o'quvchi*, *To'lov qabul qilish*; outlined: *Dars jadvali*, *Qarzdorlar* with overdue count). One-line status strip of clickable counters. Today's lessons with a *Davomat* button per row. Payment work list with tabs *Kechikkan / Bugun / Yaqin kunlarda*, each row with *To'lov*. Side column: *E'tibor kerak* (missing attendance, conflicts, low attendance, applications), new students, rooms free now. No company revenue. |
+| Registration | Drawer with lettered sections. **A** Ism, Familiya, Telefon only; the rest folded under *Qo'shimcha ma'lumotlar*. A phone that already exists shows the student and offers *Shu o'quvchini yangi kursga yozish*. **B** course buttons (with price) → compact searchable group table (teacher, days·time, room, free places) → one compact row per selected course: start date, monthly fee, computed first deadline, *+ Chegirma qo'shish*. **C** optional first payment. A *Saqlanadi:* summary sits above the single primary button. |
+| Student profile | Full page `/students/:id` for work; side drawer from the list for quick look (same header). Header: name, ID, phone, status, active courses, attendance, debt + days late, next deadline. Buttons: *To'lov qabul qilish*, *Kurs qo'shish*, *Tahrirlash*; menu (⋯) per course: *Guruhni almashtirish*, *O'qishni muzlatish/davom ettirish*, *O'qishni yakunlash*, then *Arxivlash*. Tabs: Umumiy · Kurslar · To'lovlar · Davomat · Natijalar · Faoliyat tarixi. |
+| Payment intake | Wide dialog. Top card: student, course choice (when several), Qarz · Oylik to'lov · To'lov muddati · Kechikish. Steps: **1** amount buttons (*Qarzni to'liq yopish*, *Bir oylik to'lov*) or *Boshqa summa*; **2** method chips (reference field only when the method needs it); **3** preview — months that will close, advance, remaining debt — and the confirm button that states the amount. Date (default today) and note are folded. Double clicks are harmless (request id). |
+| Debts | Columns O'quvchi · Kurs · Qarz summasi · To'lov muddati · Kechikish · Oxirgi to'lov · Amal (*To'lov*, *Profil*). Filters *Muddati o'tgan / Bugun to'lanadi / Muddati yaqin / Barcha*. |
+| Timetable & classrooms | One `TimeGrid` for both: proportional blocks, visible time axis, current-time line, drag to move with live conflict preview. No "+" in cells: hovering a free period shows a ghost *+ 14:30 — dars qo'shish* (only where free); the new lesson is prefilled with date, time and — in the classroom view or with a room filter — the room. Classroom page adds a room list with "Hozir bo'sh / Band … gacha" and clickable free periods per day. |
+
+Interaction targets (measured by `scripts/ui-check.mjs` → *tasks*): find a student 2 · open payment from the list 1 · standard payment 3 · today's attendance 1 · classroom availability 1 · monthly Excel 2.
+
+## Uzbek (Latin) terminology
+
+Use these words, nothing else, for the same thing:
+
+| Concept | Word |
+| --- | --- |
+| payment / take a payment | to'lov / to'lov qabul qilish |
+| debt / debtor | qarz / qarzdor |
+| overdue | muddati o'tgan (… kun kechikdi) |
+| deadline / due date | muddat / to'lov sanasi |
+| advance, overpayment | avans, ortiqcha to'lov |
+| refund | qaytarish |
+| receipt | kvitansiya (chek) |
+| discount | chegirma |
+| monthly fee | oylik to'lov / oylik narx |
+| enrollment | yozilish (kursga yozish) |
+| freeze / resume / stop | muzlatish / davom ettirish / to'xtatish |
+| correction / void | tuzatish / bekor qilish |
+| monthly report | oylik hisobot (buxgalteriya) |
+| approve / archive | tasdiqlash / arxivlash |
+| schedule | dars jadvali |
+| attendance | davomat (keldi, kechikdi, kelmadi, sababli) |
+
+Formatting: never use `Intl` for Uzbek (browsers print "M12 2, Wed"). Use `client/src/lib/format.ts`: `12.11.2026`, `2-dekabr, chorshanba`, `Noyabr 2026`, `1 250 000 so'm` (space thousands, comma decimals). `scripts/ui-check.mjs` fails screens that show English or broken dates.
+
+## Accessibility
+
+Labels bound to every control (`Field`), `aria-invalid` + `role="alert"` errors, keyboard-reachable row actions (`RowLink`), radio groups for attendance and payment methods, focus rings on all interactive elements, reduced-motion respected, contrast ≥ 4.5:1 for text (gold is never text on light grounds).
+
+## Print
+
+Receipts print alone (`.print-area`, `@media print` in `index.css`): logo, branch, receipt number, student and ID, course, method and reference, amount, remaining debt, administrator, transaction ID, two signature lines.

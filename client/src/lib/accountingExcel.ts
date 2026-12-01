@@ -1,0 +1,102 @@
+/**
+ * Builds the monthly accounting workbook (.xlsx) from a MonthlyReport.
+ * Loaded on demand (exceljs is large) — only when someone presses "Excel".
+ *
+ * Every sheet: title + period/version line, frozen header row, autofilter,
+ * typed cells (real numbers and dates, not text), a totals row that uses
+ * SUBTOTAL so it follows the filter, and on "01 Umumiy" the reconciliation checks.
+ */
+import type { ColumnType, MonthlyReport, ReportSheet } from "@/api/contracts";
+import { uzDate, uzMonth } from "./format";
+
+const PURPLE = "FF641C6C", GOLD_SOFT = "FFFBF1DC", GREY = "FFF3F3F6", OK = "FF1C7A50", BAD = "FFB3261E";
+const STATUS = { draft: "Qoralama", approved: "Tasdiqlangan", archived: "Arxivda", superseded: "Eskirgan versiya" };
+const FORMAT: Partial<Record<ColumnType, string>> = { money: "#,##0", int: "0", pct: '0.0"%"', date: "dd.mm.yyyy", datetime: "dd.mm.yyyy hh:mm" };
+const WIDTH: Record<ColumnType, number> = { text: 18, id: 14, money: 16, int: 11, pct: 11, date: 13, datetime: 17 };
+
+const toDate = (v: string) => { const [y, m, d] = v.slice(0, 10).split("-").map(Number); return new Date(Date.UTC(y, m - 1, d, Number(v.slice(11, 13)) || 0, Number(v.slice(14, 16)) || 0)); };
+const colLetter = (n: number) => { let s = ""; for (let x = n; x > 0; x = Math.floor((x - 1) / 26)) s = String.fromCharCode(65 + ((x - 1) % 26)) + s; return s; };
+
+export async function buildAccountingWorkbook(r: MonthlyReport, scopeLabel: string) {
+  const { default: ExcelJS } = await import("exceljs");
+  const wb = new ExcelJS.Workbook();
+  wb.creator = "Kingdom Education LMS";
+  wb.created = new Date(r.generatedAt);
+  wb.title = `Oylik buxgalteriya hisoboti — ${uzMonth(r.month)}`;
+  const meta = `Davr: ${uzMonth(r.month)} · ${scopeLabel} · Versiya ${r.version} · ${STATUS[r.status]} · Yaratildi ${uzDate.dateTime(r.generatedAt)} (${r.generatedByName})${r.approvedAt ? ` · Tasdiqladi ${r.approvedByName}, ${uzDate.dateTime(r.approvedAt)}` : ""}${r.correctionReason ? ` · Tuzatish sababi: ${r.correctionReason}` : ""}`;
+
+  r.sheets.forEach((sheet: ReportSheet) => {
+    const ws = wb.addWorksheet(sheet.name.slice(0, 31), { views: [{ state: "frozen", ySplit: 4 }], properties: { tabColor: { argb: PURPLE } }, pageSetup: { orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
+    const n = sheet.columns.length;
+    ws.columns = sheet.columns.map((c) => ({ key: c.key, width: c.width ?? Math.max(WIDTH[c.type], Math.min(40, c.label.length + 2)) }));
+    ws.getCell("A1").value = `${sheet.code}. ${sheet.title}`;
+    ws.getCell("A1").font = { bold: true, size: 14, color: { argb: PURPLE } };
+    ws.getCell("A2").value = meta;
+    ws.getCell("A2").font = { size: 9, color: { argb: "FF555560" } };
+    const header = ws.getRow(4);
+    sheet.columns.forEach((c, i) => { header.getCell(i + 1).value = c.label; });
+    header.font = { bold: true, color: { argb: "FFFFFFFF" } };
+    header.alignment = { vertical: "middle", wrapText: true };
+    header.height = 32;
+    header.eachCell((cell) => { cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: PURPLE } }; cell.border = { bottom: { style: "thin" } }; });
+
+    sheet.rows.forEach((row, ri) => {
+      const xr = ws.getRow(5 + ri);
+      sheet.columns.forEach((c, ci) => {
+        const v = row[c.key];
+        const cell = xr.getCell(ci + 1);
+        if (v === null || v === undefined || v === "") { cell.value = null; return; }
+        if ((c.type === "date" || c.type === "datetime") && typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v)) cell.value = toDate(v);
+        else cell.value = v;
+        if (FORMAT[c.type]) cell.numFmt = FORMAT[c.type]!;
+      });
+      if (ri % 2 === 1) xr.eachCell({ includeEmpty: true }, (cell) => { cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: GREY } }; });
+    });
+
+    const first = 5, last = 4 + sheet.rows.length;
+    const total = ws.getRow(last + 1);
+    total.getCell(1).value = `JAMI (${sheet.rows.length} qator)`;
+    sheet.columns.forEach((c, ci) => {
+      if (!sheet.totalKeys.includes(c.key)) return;
+      const L = colLetter(ci + 1);
+      const result = sheet.rows.reduce((t, row) => t + (Number(row[c.key]) || 0), 0);
+      total.getCell(ci + 1).value = sheet.rows.length ? { formula: `SUBTOTAL(109,${L}${first}:${L}${last})`, result } : 0;
+      total.getCell(ci + 1).numFmt = FORMAT[c.type] ?? "#,##0";
+    });
+    total.font = { bold: true };
+    total.eachCell({ includeEmpty: true }, (cell) => { cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: GOLD_SOFT } }; cell.border = { top: { style: "thin" } }; });
+    ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: Math.max(4, last), column: n } };
+
+    if (sheet.code === "01") {
+      let at = last + 4;
+      ws.getCell(`A${at}`).value = "Tekshiruvlar (reconciliation)";
+      ws.getCell(`A${at}`).font = { bold: true, size: 12, color: { argb: PURPLE } };
+      at += 1;
+      ["Tekshiruv", "Kutilgan", "Haqiqiy", "Natija"].forEach((h, i) => { const c = ws.getRow(at).getCell(i === 0 ? 1 : i + 4); c.value = h; c.font = { bold: true }; });
+      ws.mergeCells(at, 1, at, 4);
+      r.checks.forEach((c, i) => {
+        const row = ws.getRow(at + 1 + i);
+        row.getCell(1).value = c.label;
+        ws.mergeCells(at + 1 + i, 1, at + 1 + i, 4);
+        row.getCell(5).value = c.expected; row.getCell(5).numFmt = "#,##0";
+        row.getCell(6).value = c.actual; row.getCell(6).numFmt = "#,##0";
+        row.getCell(7).value = c.ok ? "OK" : `FARQ: ${c.actual - c.expected}`;
+        row.getCell(7).font = { bold: true, color: { argb: c.ok ? OK : BAD } };
+      });
+    }
+  });
+  return wb.xlsx.writeBuffer();
+}
+
+export async function downloadAccountingWorkbook(r: MonthlyReport, scopeLabel: string) {
+  const buffer = await buildAccountingWorkbook(r, scopeLabel);
+  const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `Kingdom-buxgalteriya-${r.month}-v${r.version}${r.status === "draft" ? "-qoralama" : ""}.xlsx`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

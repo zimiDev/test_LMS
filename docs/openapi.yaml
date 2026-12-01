@@ -1,0 +1,399 @@
+openapi: 3.1.0
+info:
+  title: Kingdom Education — centralized API (LMS surface)
+  version: 2.0.0
+  description: |
+    Contract between the LMS frontend and the centralized FastAPI backend.
+    Source of truth for shapes: client/src/api/contracts.ts. Rules: docs/BUSINESS_RULES.md, docs/ROLE_PERMISSIONS.md.
+    Money is integer so'm. Errors are `{ message }` in Uzbek. Callers without `finance.read` never receive
+    the keys monthlyFee, priceHistory, billing, account, finance.
+servers:
+  - url: "{base}/api/v1"
+    variables: { base: { default: "https://api.kingdom.uz" } }
+security: [{ bearer: [] }]
+tags:
+  - { name: auth }
+  - { name: reference }
+  - { name: students }
+  - { name: schedule }
+  - { name: finance, description: "Requires finance.read; never available to manager or teacher" }
+  - { name: accounting }
+  - { name: reports }
+  - { name: admin }
+
+paths:
+  /auth/login:
+    post:
+      tags: [auth]
+      security: []
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [username, password], properties: { username: { type: string }, password: { type: string } } } } } }
+      responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Session" } } } }, "401": { $ref: "#/components/responses/Error" }, "403": { $ref: "#/components/responses/Error" } }
+  /auth/me:
+    get: { tags: [auth], responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Session" } } } } } }
+  /auth/password:
+    post:
+      tags: [auth]
+      requestBody: { content: { application/json: { schema: { type: object, properties: { currentPassword: { type: string }, newPassword: { type: string, minLength: 8 } } } } } }
+      responses: { "200": { description: OK }, "422": { $ref: "#/components/responses/Error" } }
+  /search:
+    get: { tags: [reference], parameters: [{ name: q, in: query, required: true, schema: { type: string, minLength: 2 } }], responses: { "200": { description: Hits } } }
+
+  /branches:
+    get: { tags: [reference], responses: { "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Branch" } } } } } } }
+    post: { tags: [reference], description: "branches.manage", requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/Branch" } } } }, responses: { "200": { description: Created }, "409": { $ref: "#/components/responses/Error" }, "422": { $ref: "#/components/responses/Error" } } }
+  /branches/{id}:
+    patch: { tags: [reference], parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: OK } } }
+  /holidays:
+    get: { tags: [reference], responses: { "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Holiday" } } } } } } }
+    post:
+      tags: [reference]
+      description: "branches.manage — cancels scheduled lessons on that date"
+      requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/Holiday" } } } }
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: object, properties: { holiday: { $ref: "#/components/schemas/Holiday" }, lessonsCancelled: { type: integer } } } } } }, "409": { $ref: "#/components/responses/Error" } }
+  /holidays/{id}:
+    delete: { tags: [reference], parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: "{ lessonsRestored }" } } }
+  /rooms:
+    get: { tags: [reference], parameters: [{ $ref: "#/components/parameters/branchId" }], responses: { "200": { description: OK } } }
+    post: { tags: [reference], description: rooms.write, responses: { "200": { description: OK } } }
+  /rooms/{id}:
+    patch: { tags: [reference], parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: OK } } }
+  /courses:
+    get: { tags: [reference], responses: { "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Course" } } } } } } }
+    post: { tags: [reference], description: "courses.write; monthlyFee required", requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/Course" } } } }, responses: { "200": { description: OK } } }
+  /courses/{id}:
+    patch: { tags: [reference], description: "A new monthlyFee appends priceHistory; existing enrollments keep their fee", parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: OK } } }
+  /courses/{id}/materials:
+    get: { tags: [reference], parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: OK } } }
+    post: { tags: [reference], parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: OK } } }
+  /teachers:
+    get: { tags: [reference], responses: { "200": { description: OK } } }
+    post: { tags: [reference], responses: { "200": { description: OK } } }
+  /teachers/{id}:
+    get: { tags: [reference], parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: OK } } }
+    patch: { tags: [reference], parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: OK } } }
+
+  /students:
+    get:
+      tags: [students]
+      parameters:
+        - { name: q, in: query, schema: { type: string } }
+        - { name: groupId, in: query, schema: { type: string } }
+        - { name: courseId, in: query, schema: { type: string } }
+        - { name: filter, in: query, schema: { type: string, enum: [new, risk, frozen, debtors] } }
+        - { name: sort, in: query, schema: { type: string, enum: [name, registered, attendance, debt] } }
+        - { $ref: "#/components/parameters/branchId" }
+        - { $ref: "#/components/parameters/page" }
+        - { $ref: "#/components/parameters/pageSize" }
+      responses: { "200": { description: "Paged<StudentRow>" } }
+    post:
+      tags: [students]
+      summary: One-step registration (student + enrollments + first payment + login)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/RegisterInput" } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/RegisterResult" } } } }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /students/{id}:
+    get: { tags: [students], parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: StudentRow } } }
+    patch: { tags: [students], description: "Profile fields only; balance-like keys are ignored", parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: OK } } }
+  /students/{id}/progress:
+    get: { tags: [students], parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: StudentProgress } } }
+  /students/{id}/account:
+    get: { tags: [finance], parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/StudentAccount" } } } }, "403": { $ref: "#/components/responses/Error" } } }
+  /enrollments:
+    get: { tags: [students], responses: { "200": { description: "EnrollmentRow[]" } } }
+    post: { tags: [students], requestBody: { content: { application/json: { schema: { allOf: [{ $ref: "#/components/schemas/EnrollmentInput" }, { type: object, required: [studentId], properties: { studentId: { type: string } } }] } } } }, responses: { "200": { description: Enrollment } } }
+  /enrollments/{id}/transfer:
+    post: { tags: [students], parameters: [{ $ref: "#/components/parameters/id" }], requestBody: { content: { application/json: { schema: { type: object, required: [groupId], properties: { groupId: { type: string }, date: { type: string, format: date }, monthlyFee: { $ref: "#/components/schemas/Money" }, discount: { $ref: "#/components/schemas/Discount" } } } } } }, responses: { "200": { description: "Enrollment (new one when the course changes)" }, "409": { $ref: "#/components/responses/Error" }, "422": { $ref: "#/components/responses/Error" } } }
+  /enrollments/{id}/status:
+    post: { tags: [students], parameters: [{ $ref: "#/components/parameters/id" }], requestBody: { content: { application/json: { schema: { type: object, properties: { status: { type: string, enum: [active, frozen, terminated] }, reason: { type: string } } } } } }, responses: { "200": { description: Enrollment } } }
+  /enrollments/{id}/billing:
+    patch: { tags: [finance], description: payments.correct, parameters: [{ $ref: "#/components/parameters/id" }], requestBody: { content: { application/json: { schema: { type: object, required: [from, reason], properties: { from: { type: string, format: date }, monthlyFee: { $ref: "#/components/schemas/Money" }, discount: { $ref: "#/components/schemas/Discount" }, reason: { type: string } } } } } }, responses: { "200": { description: Enrollment }, "409": { $ref: "#/components/responses/Error" } } }
+  /applications:
+    get: { tags: [students], responses: { "200": { description: OK } } }
+    post: { tags: [students], responses: { "200": { description: OK } } }
+  /applications/{id}/reject:
+    post: { tags: [students], parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: OK } } }
+
+  /groups:
+    get: { tags: [schedule], responses: { "200": { description: "GroupRow[]" } } }
+    post: { tags: [schedule], description: "Generates 12 weeks of lessons; skips holidays/closed days; 422 outside working hours; 409 conflicts", responses: { "200": { description: OK } } }
+  /groups/check:
+    post: { tags: [schedule], responses: { "200": { description: "Conflict[]" } } }
+  /groups/{id}:
+    get: { tags: [schedule], parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: "GroupRow + roster" } } }
+    patch: { tags: [schedule], parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: OK } } }
+  /groups/{id}/close:
+    post: { tags: [schedule], parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: OK } } }
+  /groups/{id}/journal:
+    get: { tags: [schedule], parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: OK } } }
+  /lessons:
+    get: { tags: [schedule], responses: { "200": { description: "LessonRow[]" } } }
+    post: { tags: [schedule], responses: { "200": { description: Lesson }, "409": { $ref: "#/components/responses/Error" }, "422": { $ref: "#/components/responses/Error" } } }
+  /lessons/check:
+    post: { tags: [schedule], responses: { "200": { description: "Conflict[]" } } }
+  /lessons/{id}:
+    patch: { tags: [schedule], parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: Lesson } } }
+  /lessons/{id}/cancel:
+    post: { tags: [schedule], parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: Lesson } } }
+  /lessons/{id}/restore:
+    post: { tags: [schedule], parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: Lesson } } }
+  /lessons/{id}/sheet:
+    get: { tags: [schedule], parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: LessonSheet } } }
+    put: { tags: [schedule], parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: LessonSheet }, "403": { $ref: "#/components/responses/Error" } } }
+
+  /payments:
+    get:
+      tags: [finance]
+      parameters:
+        - { name: q, in: query, schema: { type: string } }
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
+        - { name: methodId, in: query, schema: { type: string } }
+        - { name: kind, in: query, schema: { type: string, enum: [payment, refund] } }
+        - { name: status, in: query, schema: { type: string, enum: [active, voided] } }
+        - { name: studentId, in: query, schema: { type: string } }
+        - { $ref: "#/components/parameters/branchId" }
+        - { $ref: "#/components/parameters/page" }
+        - { $ref: "#/components/parameters/pageSize" }
+      responses: { "200": { description: "Paged<PaymentRow> & { sum, count }" } }
+    post:
+      tags: [finance]
+      description: "payments.write (refund: payments.correct). 409 when the date's month is locked."
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PaymentInput" } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { payment: { $ref: "#/components/schemas/Payment" }, account: { $ref: "#/components/schemas/BalanceSummary" } } } } } }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /payments/{id}:
+    get: { tags: [finance], parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: PaymentRow } } }
+  /payments/{id}/void:
+    post: { tags: [finance], parameters: [{ $ref: "#/components/parameters/id" }], requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/Reason" } } } }, responses: { "200": { description: PaymentRow } } }
+  /payments/{id}/correct:
+    post: { tags: [finance], parameters: [{ $ref: "#/components/parameters/id" }], requestBody: { content: { application/json: { schema: { allOf: [{ $ref: "#/components/schemas/Reason" }, { type: object, properties: { amount: { $ref: "#/components/schemas/Money" }, methodId: { type: string }, date: { type: string, format: date }, reference: { type: string } } }] } } } }, responses: { "200": { description: "Replacement PaymentRow" } } }
+  /adjustments:
+    post: { tags: [finance], requestBody: { content: { application/json: { schema: { type: object, required: [studentId, obligationId, amount, reason], properties: { studentId: { type: string }, obligationId: { type: string }, amount: { $ref: "#/components/schemas/Money" }, reason: { type: string } } } } } }, responses: { "200": { description: Adjustment } } }
+  /debts:
+    get: { tags: [finance], parameters: [{ name: filter, in: query, schema: { type: string, enum: [overdue, today, due_soon] } }, { name: minDays, in: query, schema: { type: integer } }, { name: sort, in: query, schema: { type: string, enum: [days, amount, name] } }, { $ref: "#/components/parameters/branchId" }], responses: { "200": { description: "Paged<DebtRow> & { totalDebt, totalOverdue }" } } }
+  /finance/summary:
+    get: { tags: [finance], parameters: [{ name: month, in: query, schema: { type: string, pattern: "^\\d{4}-\\d{2}$" } }, { $ref: "#/components/parameters/branchId" }], responses: { "200": { description: FinanceSummary } } }
+  /me/account:
+    get: { tags: [finance], description: "Student only", responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/StudentAccount" } } } } } }
+  /payment-methods:
+    get: { tags: [finance], responses: { "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/PaymentMethod" } } } } } } }
+    post: { tags: [finance], description: paymentMethods.manage, responses: { "200": { description: OK } } }
+  /payment-methods/{id}:
+    patch: { tags: [finance], parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: OK } } }
+  /billing-settings:
+    get: { tags: [finance], responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/BillingSettings" } } } } } }
+    put: { tags: [finance], description: billing.manage, requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/BillingSettings" } } } }, responses: { "200": { description: OK }, "422": { $ref: "#/components/responses/Error" } } }
+
+  /accounting/reports:
+    get: { tags: [accounting], parameters: [{ name: month, in: query, schema: { type: string } }], responses: { "200": { description: "MonthlyReportSummary[]" } } }
+    post: { tags: [accounting], description: "accounting.export — create v1 draft or refresh the open draft", requestBody: { content: { application/json: { schema: { type: object, required: [month], properties: { month: { type: string, pattern: "^\\d{4}-\\d{2}$" } } } } } }, responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MonthlyReport" } } } }, "409": { $ref: "#/components/responses/Error" } } }
+  /accounting/reports/{id}:
+    get: { tags: [accounting], parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MonthlyReport" } } } } } }
+  /accounting/reports/{id}/approve:
+    post: { tags: [accounting], description: "accounting.approve; finished month; all checks OK; locks the month", parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: OK }, "422": { $ref: "#/components/responses/Error" } } }
+  /accounting/reports/{id}/archive:
+    post: { tags: [accounting], parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: OK } } }
+  /accounting/reports/{id}/correct:
+    post: { tags: [accounting], parameters: [{ $ref: "#/components/parameters/id" }], requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/Reason" } } } }, responses: { "200": { description: "New draft version" } } }
+
+  /dashboards/admin:
+    get: { tags: [reports], parameters: [{ $ref: "#/components/parameters/branchId" }], responses: { "200": { description: "AdminDashboard (+finance for finance roles)" } } }
+  /reports/admin:
+    get: { tags: [reports], responses: { "200": { description: AdminReport } } }
+  /reports/branch:
+    get: { tags: [reports], responses: { "200": { description: BranchReport } } }
+  /reports/network:
+    get: { tags: [reports], responses: { "200": { description: NetworkReport } } }
+  /reports/teacher:
+    get: { tags: [reports], responses: { "200": { description: TeacherReport } } }
+
+  /users:
+    get: { tags: [admin], responses: { "200": { description: "User[]" } } }
+    post: { tags: [admin], responses: { "200": { description: "{ user, temporaryPassword }" } } }
+  /users/{id}:
+    patch: { tags: [admin], parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: OK } } }
+  /users/{id}/reset-password:
+    post: { tags: [admin], parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: "{ temporaryPassword }" } } }
+  /roles:
+    get: { tags: [admin], responses: { "200": { description: "Record<Role, Permission[]>" } } }
+  /roles/{role}:
+    put: { tags: [admin], parameters: [{ name: role, in: path, required: true, schema: { $ref: "#/components/schemas/Role" } }], responses: { "200": { description: OK }, "422": { $ref: "#/components/responses/Error" } } }
+  /settings:
+    get: { tags: [admin], responses: { "200": { description: SystemSettings } } }
+    put: { tags: [admin], responses: { "200": { description: SystemSettings } } }
+  /audit:
+    get: { tags: [admin], responses: { "200": { description: "Paged<AuditEntry>" } } }
+
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer }
+  parameters:
+    id: { name: id, in: path, required: true, schema: { type: string } }
+    branchId: { name: branchId, in: query, description: "Ignored for branch-pinned roles", schema: { type: string } }
+    page: { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+    pageSize: { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 25 } }
+  responses:
+    Error:
+      description: Error with a user-facing Uzbek message
+      content: { application/json: { schema: { type: object, required: [message], properties: { message: { type: string } } } } }
+  schemas:
+    Money: { type: integer, description: "so'm", minimum: 0 }
+    Role: { type: string, enum: [director, manager, admin, teacher, student] }
+    Reason: { type: object, required: [reason], properties: { reason: { type: string, minLength: 1 } } }
+    Session:
+      type: object
+      properties: { token: { type: string }, user: { $ref: "#/components/schemas/User" }, permissions: { type: array, items: { type: string } } }
+    User:
+      type: object
+      properties: { id: { type: string }, username: { type: string }, fullName: { type: string }, role: { $ref: "#/components/schemas/Role" }, branchId: { type: [string, "null"] }, personId: { type: [string, "null"] }, active: { type: boolean }, email: { type: string }, lastLoginAt: { type: [string, "null"] } }
+    WorkingHours: { type: object, properties: { start: { type: string, example: "08:00" }, end: { type: string, example: "21:00" }, days: { type: array, items: { type: integer, minimum: 1, maximum: 7 } } } }
+    Branch: { type: object, properties: { id: { type: string }, code: { type: string, example: CHI }, name: { type: string }, address: { type: string }, active: { type: boolean }, workingHours: { $ref: "#/components/schemas/WorkingHours" } } }
+    Holiday: { type: object, properties: { id: { type: string }, date: { type: string, format: date }, name: { type: string }, branchId: { type: [string, "null"] } } }
+    Course:
+      type: object
+      properties: { id: { type: string }, name: { type: string }, level: { type: string }, description: { type: string }, durationMonths: { type: integer }, totalLessons: { type: integer }, lessonMinutes: { type: integer }, active: { type: boolean }, monthlyFee: { $ref: "#/components/schemas/Money" }, priceHistory: { type: array, items: { type: object, properties: { from: { type: string, format: date }, fee: { $ref: "#/components/schemas/Money" }, by: { type: string } } } } }
+    Discount: { type: object, properties: { kind: { type: string, enum: [none, percent, amount] }, value: { type: number }, reason: { type: string } } }
+    BillingVersion: { type: object, properties: { from: { type: string, format: date }, monthlyFee: { $ref: "#/components/schemas/Money" }, discount: { $ref: "#/components/schemas/Discount" }, setBy: { type: string }, reason: { type: string } } }
+    EnrollmentBilling: { type: object, properties: { mode: { type: string, enum: [enrollment, calendar] }, versions: { type: array, items: { $ref: "#/components/schemas/BillingVersion" } } } }
+    EnrollmentInput: { type: object, required: [groupId, startDate], properties: { groupId: { type: string }, startDate: { type: string, format: date }, monthlyFee: { $ref: "#/components/schemas/Money" }, discount: { $ref: "#/components/schemas/Discount" }, mode: { type: string, enum: [enrollment, calendar] } } }
+    Enrollment:
+      type: object
+      properties: { id: { type: string }, studentId: { type: string }, groupId: { type: string }, courseId: { type: string }, branchId: { type: string }, status: { type: string, enum: [active, frozen, terminated, completed] }, startDate: { type: string, format: date }, endDate: { type: [string, "null"] }, freezes: { type: array, items: { type: object, properties: { from: { type: string }, to: { type: [string, "null"] }, reason: { type: string } } } }, transferredFrom: { type: [string, "null"] }, billing: { $ref: "#/components/schemas/EnrollmentBilling" } }
+    RegisterInput:
+      type: object
+      required: [lastName, firstName, phone, enrollments]
+      properties:
+        lastName: { type: string }
+        firstName: { type: string }
+        middleName: { type: string }
+        birthDate: { type: [string, "null"], format: date }
+        phone: { type: string }
+        guardianName: { type: string }
+        guardianPhone: { type: string }
+        notes: { type: string }
+        branchId: { type: string, description: "Ignored for administrators (their branch is used)" }
+        enrollments: { type: array, items: { $ref: "#/components/schemas/EnrollmentInput" } }
+        firstPayment: { type: [object, "null"], properties: { amount: { $ref: "#/components/schemas/Money" }, methodId: { type: string }, date: { type: string, format: date }, reference: { type: string }, enrollmentIndex: { type: [integer, "null"] } } }
+        applicationId: { type: string }
+        allowDuplicate: { type: boolean }
+    RegisterResult:
+      type: object
+      properties: { student: { type: object }, enrollments: { type: array, items: { $ref: "#/components/schemas/Enrollment" } }, payment: { oneOf: [{ $ref: "#/components/schemas/Payment" }, { type: "null" }] }, account: { $ref: "#/components/schemas/BalanceSummary" }, login: { type: object, properties: { username: { type: string }, temporaryPassword: { type: string } } } }
+    PaymentMethod: { type: object, properties: { id: { type: string }, name: { type: string }, active: { type: boolean }, needsReference: { type: boolean } } }
+    BillingSettings:
+      type: object
+      properties:
+        defaultMode: { type: string, enum: [enrollment, calendar] }
+        calendarDueDay: { type: integer, minimum: 1, maximum: 28 }
+        graceDays: { type: integer, minimum: 0, maximum: 31 }
+        firstCalendarMonth: { type: string, enum: [full, prorated] }
+        freezePolicy: { type: string, enum: [skip, charge] }
+        dueSoonDays: { type: integer, minimum: 0, maximum: 31 }
+        roundTo: { type: integer, enum: [1, 100, 1000] }
+    PaymentInput:
+      type: object
+      required: [studentId, amount, methodId, date]
+      properties: { studentId: { type: string }, amount: { $ref: "#/components/schemas/Money" }, methodId: { type: string }, date: { type: string, format: date }, enrollmentId: { type: [string, "null"] }, reference: { type: string }, note: { type: string }, kind: { type: string, enum: [payment, refund], default: payment }, requestId: { type: string, description: "Idempotency key; a repeated key returns the first payment" } }
+    Payment:
+      type: object
+      properties:
+        id: { type: string, example: TX-000123 }
+        receiptNo: { type: string, example: KV-2026-000123 }
+        kind: { type: string, enum: [payment, refund] }
+        studentId: { type: string }
+        branchId: { type: string }
+        enrollmentId: { type: [string, "null"] }
+        amount: { $ref: "#/components/schemas/Money" }
+        date: { type: string, format: date }
+        methodId: { type: string }
+        reference: { type: string }
+        note: { type: string }
+        createdAt: { type: string, format: date-time }
+        createdBy: { type: string }
+        createdByName: { type: string }
+        status: { type: string, enum: [active, voided] }
+        voidReason: { type: string }
+        voidedAt: { type: [string, "null"] }
+        voidedByName: { type: string }
+        correctionOf: { type: [string, "null"] }
+        correctedBy: { type: [string, "null"] }
+    Obligation:
+      type: object
+      description: Computed on read; never stored or edited
+      properties:
+        id: { type: string, example: OB-e-12-20261110 }
+        enrollmentId: { type: string }
+        month: { type: string, example: "2026-11" }
+        periodStart: { type: string, format: date }
+        periodEnd: { type: string, format: date }
+        dueDate: { type: string, format: date }
+        deadline: { type: string, format: date }
+        baseAmount: { $ref: "#/components/schemas/Money" }
+        prorated: { type: boolean }
+        discountAmount: { $ref: "#/components/schemas/Money" }
+        adjustmentAmount: { $ref: "#/components/schemas/Money" }
+        amount: { $ref: "#/components/schemas/Money" }
+        paidAmount: { $ref: "#/components/schemas/Money" }
+        balance: { $ref: "#/components/schemas/Money" }
+        status: { type: string, enum: [paid, partial, pending, overdue, frozen, upcoming] }
+        overdueDays: { type: integer }
+        paidAt: { type: [string, "null"] }
+    BalanceSummary:
+      type: object
+      properties:
+        charged: { $ref: "#/components/schemas/Money" }
+        paid: { $ref: "#/components/schemas/Money" }
+        debt: { $ref: "#/components/schemas/Money" }
+        credit: { $ref: "#/components/schemas/Money" }
+        overdue: { $ref: "#/components/schemas/Money" }
+        overdueDays: { type: integer }
+        debtStartDate: { type: [string, "null"] }
+        oldestUnpaidMonth: { type: [string, "null"] }
+        nextDueDate: { type: [string, "null"] }
+        nextDueAmount: { $ref: "#/components/schemas/Money" }
+        status: { type: string, enum: [clear, due_soon, overdue, advance] }
+    StudentAccount:
+      allOf:
+        - { $ref: "#/components/schemas/BalanceSummary" }
+        - type: object
+          properties:
+            studentId: { type: string }
+            obligations: { type: array, items: { $ref: "#/components/schemas/Obligation" } }
+            payments: { type: array, items: { $ref: "#/components/schemas/Payment" } }
+            adjustments: { type: array, items: { type: object } }
+            enrollments: { type: array, items: { type: object } }
+            refundable: { $ref: "#/components/schemas/Money" }
+    ReportSheet:
+      type: object
+      properties:
+        code: { type: string, example: "05" }
+        name: { type: string }
+        title: { type: string }
+        columns: { type: array, items: { type: object, properties: { key: { type: string }, label: { type: string }, type: { type: string, enum: [text, id, money, date, datetime, int, pct] }, width: { type: integer } } } }
+        rows: { type: array, items: { type: object, additionalProperties: { type: [string, number, "null"] } } }
+        totalKeys: { type: array, items: { type: string } }
+    MonthlyReport:
+      type: object
+      properties:
+        id: { type: string }
+        month: { type: string }
+        version: { type: integer }
+        status: { type: string, enum: [draft, approved, archived, superseded] }
+        branchId: { type: [string, "null"] }
+        generatedAt: { type: string, format: date-time }
+        generatedByName: { type: string }
+        automatic: { type: boolean }
+        approvedAt: { type: [string, "null"] }
+        approvedByName: { type: string }
+        archivedAt: { type: [string, "null"] }
+        correctionReason: { type: string }
+        supersedes: { type: [string, "null"] }
+        checksOk: { type: boolean }
+        totals: { type: object }
+        checks: { type: array, items: { type: object, properties: { id: { type: string }, label: { type: string }, expected: { type: integer }, actual: { type: integer }, ok: { type: boolean } } } }
+        sheets: { type: array, items: { $ref: "#/components/schemas/ReportSheet" } }

@@ -1,0 +1,162 @@
+/**
+ * Role → permission matrix and per-role navigation.
+ *
+ * This is the single source for what each LMS role can see and do in the UI.
+ * The mock API applies the same matrix so the demo behaves realistically, but
+ * neither is security: real authorization must be enforced by the backend.
+ * Full matrix with reasons: docs/ROLE_PERMISSIONS.md.
+ */
+export const ROLES = ["director", "manager", "admin", "teacher", "student"] as const;
+export type Role = (typeof ROLES)[number];
+
+export const ROLE_LABEL: Record<Role, string> = {
+  director: "Direktor",
+  manager: "Menejer",
+  admin: "Administrator",
+  teacher: "Ustoz",
+  student: "O'quvchi",
+};
+
+export const PERMISSIONS = {
+  "students.read": "O'quvchilarni ko'rish",
+  "students.write": "O'quvchini ro'yxatga olish va tahrirlash",
+  "enrollments.write": "Kursga yozish, ko'chirish, muzlatish, to'xtatish",
+  "courses.write": "Kurslar va narxlarni boshqarish",
+  "groups.write": "Guruhlarni boshqarish",
+  "teachers.write": "Ustozlarni boshqarish",
+  "rooms.write": "Xonalarni boshqarish",
+  "lessons.write": "Darslarni yaratish, ko'chirish, bekor qilish",
+  "lessons.content": "Mavzu, uy vazifasi va materiallar",
+  "attendance.write": "Davomat kiritish va tahrirlash",
+  "grades.write": "Baho qo'yish",
+  "academic.read": "O'quv ma'lumotlarini ko'rish (jadval, guruhlar, davomat)",
+  "reports.branch": "Filial operatsion hisobotlari",
+  "reports.network": "Barcha filiallar o'quv hisobotlari",
+  "reports.teacher": "O'z guruhlari natijalari",
+  "reports.self": "Shaxsiy kabinet (darslar, baholar, to'lovlar)",
+  "finance.read": "To'lovlar, qarzlar va summalarni ko'rish",
+  "payments.write": "To'lov qabul qilish",
+  "payments.correct": "To'lovni tuzatish, bekor qilish, qaytarish, chegirma",
+  "paymentMethods.manage": "To'lov usullarini sozlash",
+  "billing.manage": "To'lov qoidalarini sozlash",
+  "accounting.export": "Oylik buxgalteriya hisobotini yaratish va yuklab olish",
+  "accounting.approve": "Oylik hisobotni tasdiqlash va arxivlash",
+  "users.manage": "Xodimlar va kirish hisoblari",
+  "roles.manage": "Rollar va huquqlarni sozlash",
+  "branches.manage": "Filiallar, ish vaqti va bayramlar",
+  "settings.manage": "Umumiy sozlamalar",
+  "audit.read": "O'zgarishlar jurnali",
+} as const;
+export type Permission = keyof typeof PERMISSIONS;
+
+/** Permissions that expose money. Never grantable to roles in FINANCE_LOCKED. */
+export const FINANCE_PERMISSIONS: Permission[] = ["finance.read", "payments.write", "payments.correct", "paymentMethods.manage", "billing.manage", "accounting.export", "accounting.approve"];
+/** Business rule: managers and teachers never see financial data, whatever the matrix says. */
+export const FINANCE_LOCKED: Role[] = ["manager", "teacher"];
+/** The director must always be able to fix the matrix. */
+export const LOCKED_GRANTS: Partial<Record<Role, Permission[]>> = { director: ["roles.manage", "users.manage"] };
+
+export const isFinance = (p: Permission) => FINANCE_PERMISSIONS.includes(p);
+
+/** Default matrix. The director can change it (Sozlamalar → Rollar va huquqlar). */
+export const DEFAULT_ROLE_PERMISSIONS: Record<Role, Permission[]> = {
+  director: [
+    "students.read", "students.write", "enrollments.write", "courses.write", "groups.write", "teachers.write", "rooms.write", "lessons.write", "academic.read",
+    "reports.network", "reports.branch", "finance.read", "payments.write", "payments.correct", "paymentMethods.manage", "billing.manage",
+    "accounting.export", "accounting.approve", "users.manage", "roles.manage", "branches.manage", "settings.manage", "audit.read",
+  ],
+  manager: ["students.read", "academic.read", "reports.network"],
+  admin: [
+    "students.read", "students.write", "enrollments.write", "groups.write", "teachers.write", "rooms.write", "lessons.write", "lessons.content",
+    "attendance.write", "academic.read", "reports.branch", "finance.read", "payments.write", "payments.correct", "paymentMethods.manage",
+  ],
+  teacher: ["lessons.content", "attendance.write", "grades.write", "reports.teacher"],
+  student: ["reports.self"],
+};
+
+/** Data scope each role is limited to (applied by the API layer, shown in the UI). */
+export const ROLE_SCOPE: Record<Role, string> = {
+  director: "Barcha filiallar",
+  manager: "Barcha filiallar · moliyasiz",
+  admin: "O'z filiali",
+  teacher: "O'z guruhlari",
+  student: "Faqat o'zi",
+};
+/** Roles whose data is pinned to `user.branchId`. */
+export const BRANCH_PINNED: Role[] = ["admin"];
+
+export type NavItem = { label: string; href: string; icon: NavIcon };
+export type NavGroup = { label?: string; items: NavItem[] };
+export type NavIcon =
+  | "home" | "calendar" | "check" | "users" | "user-plus" | "layers" | "book" | "teacher" | "door" | "wallet" | "alert" | "sheet"
+  | "chart" | "settings" | "shield" | "building" | "log" | "file" | "star" | "clipboard";
+
+export const NAVIGATION: Record<Role, NavGroup[]> = {
+  director: [
+    { items: [{ label: "Bosh sahifa", href: "/dashboard", icon: "home" }] },
+    { label: "Moliya", items: [
+      { label: "To'lovlar", href: "/payments", icon: "wallet" },
+      { label: "Qarzdorlar", href: "/debts", icon: "alert" },
+      { label: "Oylik hisobot", href: "/accounting", icon: "sheet" },
+    ] },
+    { label: "O'quv jarayoni", items: [
+      { label: "O'quvchilar", href: "/students", icon: "users" },
+      { label: "Guruhlar", href: "/groups", icon: "layers" },
+      { label: "Dars jadvali", href: "/timetable", icon: "calendar" },
+      { label: "Ustozlar", href: "/teachers", icon: "teacher" },
+      { label: "Hisobotlar", href: "/reports", icon: "chart" },
+    ] },
+    { items: [{ label: "Sozlamalar", href: "/settings", icon: "settings" }] },
+  ],
+  manager: [
+    { items: [
+      { label: "Bosh sahifa", href: "/dashboard", icon: "home" },
+      { label: "O'quvchilar", href: "/students", icon: "users" },
+      { label: "Guruhlar", href: "/groups", icon: "layers" },
+      { label: "Dars jadvali", href: "/timetable", icon: "calendar" },
+      { label: "Ustozlar", href: "/teachers", icon: "teacher" },
+      { label: "Kurslar", href: "/courses", icon: "book" },
+      { label: "Hisobotlar", href: "/reports", icon: "chart" },
+    ] },
+  ],
+  admin: [
+    { items: [
+      { label: "Bosh sahifa", href: "/dashboard", icon: "home" },
+      { label: "O'quvchilar", href: "/students", icon: "users" },
+      { label: "To'lovlar", href: "/payments", icon: "wallet" },
+      { label: "Qarzdorlar", href: "/debts", icon: "alert" },
+      { label: "Dars jadvali", href: "/timetable", icon: "calendar" },
+      { label: "Davomat", href: "/attendance", icon: "check" },
+      { label: "Guruhlar", href: "/groups", icon: "layers" },
+      { label: "Hisobotlar", href: "/reports", icon: "chart" },
+    ] },
+    { label: "Boshqaruv", items: [
+      { label: "Xonalar", href: "/rooms", icon: "door" },
+      { label: "Qabul navbati", href: "/enrollments", icon: "user-plus" },
+      { label: "Ustozlar", href: "/teachers", icon: "teacher" },
+      { label: "Sozlamalar", href: "/settings", icon: "settings" },
+    ] },
+  ],
+  teacher: [
+    { items: [
+      { label: "Bugun", href: "/dashboard", icon: "home" },
+      { label: "Jadvalim", href: "/timetable", icon: "calendar" },
+      { label: "Guruhlarim", href: "/groups", icon: "layers" },
+      { label: "Natijalar", href: "/reports", icon: "chart" },
+    ] },
+  ],
+  student: [
+    { items: [
+      { label: "Bosh sahifa", href: "/dashboard", icon: "home" },
+      { label: "Jadval", href: "/timetable", icon: "calendar" },
+      { label: "To'lovlar", href: "/my/payments", icon: "wallet" },
+      { label: "Baholar", href: "/my/progress", icon: "star" },
+      { label: "Uy vazifalari", href: "/my/homework", icon: "clipboard" },
+      { label: "Davomat", href: "/my/attendance", icon: "check" },
+      { label: "Kurslarim", href: "/my/courses", icon: "book" },
+    ] },
+  ],
+};
+
+/** Roles whose primary device is a phone: bottom tab bar instead of a sidebar on small screens. */
+export const MOBILE_FIRST: Role[] = ["teacher", "student"];

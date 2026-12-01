@@ -1,0 +1,1304 @@
+/**
+ * In-browser mock of the centralized Kingdom Education backend (LMS part).
+ *
+ * Implements every endpoint in `src/api/endpoints.ts`, persists to localStorage
+ * (the ONLY module allowed to), and applies the role matrix + data scoping so
+ * the demo behaves like the real system. This is a UI simulation, not security.
+ * Business rules: docs/BUSINESS_RULES.md. Contract: docs/API_CONTRACTS.md.
+ */
+import { BRANCH_PINNED, FINANCE_LOCKED, LOCKED_GRANTS, PERMISSIONS, ROLES, isFinance, type Permission, type Role } from "@/app/permissions";
+import type {
+  AdminDashboard, AdminReport, AttendanceRecord, BillingSettings, BranchReport, Conflict, ConflictKind, DebtRow, Discount, Enrollment, FinanceSummary, Group, GroupRow,
+  Lesson, LessonRow, MonthlyReport, MonthlyReportSummary, NetworkReport, Paged, Payment, PaymentRow, Person, Session, Student, StudentAccount, StudentProgress, StudentRow,
+  TeacherReport, TeacherRow, User,
+} from "@/api/contracts";
+import { ApiError } from "@/api/client";
+import { addDaysIso, currentVersion, monthOf, prevMonth } from "@/domain/billing";
+import { buildMonthlyReport } from "./accounting";
+import { accountOf, invalidateLedger, signed, summaryOf } from "./ledger";
+import { addDays, addMinutes, buildSeed, isoDate, isoWeekday, MOCK_DB_VERSION, type MockDb } from "./seed";
+
+const STORAGE_KEY = "kingdom-lms-mock-db";
+let db: MockDb | null = null;
+
+function store(): Storage | null {
+  try { return typeof localStorage === "undefined" ? null : localStorage; } catch { return null; }
+}
+function getDb(): MockDb {
+  if (db) return db;
+  try {
+    const raw = store()?.getItem(STORAGE_KEY);
+    const parsed = raw ? (JSON.parse(raw) as MockDb) : null;
+    if (parsed?.version === MOCK_DB_VERSION) return (db = parsed);
+  } catch { /* corrupted storage: reseed */ }
+  return (db = buildSeed());
+}
+function persist() { invalidateLedger(); try { store()?.setItem(STORAGE_KEY, JSON.stringify(getDb())); } catch { /* quota: keep in memory */ } }
+
+/** Restores the seed. Exposed for the login page's "reset demo" link and for tests. */
+export function resetMockDb(now?: Date) { db = buildSeed(now); invalidateLedger(); try { store()?.removeItem(STORAGE_KEY); } catch { /* ignore */ } }
+
+const fail = (status: number, message: string): never => { throw new ApiError(status, message); };
+const clone = <T,>(v: T): T => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
+const nextId = (prefix: string) => `${prefix}-${(getDb().seq += 1)}`;
+const todayIso = () => isoDate(new Date());
+const nowHm = () => { const d = new Date(); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+const fullName = (p: Person) => `${p.lastName} ${p.firstName}`.trim();
+const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : null);
+const avg = (xs: number[]) => (xs.length ? Math.round((xs.reduce((s, x) => s + x, 0) / xs.length) * 10) / 10 : null);
+const MONTHS = ["Yan", "Fev", "Mar", "Apr", "May", "Iyun", "Iyul", "Avg", "Sen", "Okt", "Noy", "Dek"];
+const MONTHS_FULL = ["Yanvar", "Fevral", "Mart", "Aprel", "May", "Iyun", "Iyul", "Avgust", "Sentyabr", "Oktyabr", "Noyabr", "Dekabr"];
+const MONTHS_GEN = ["yanvar", "fevral", "mart", "aprel", "may", "iyun", "iyul", "avgust", "sentyabr", "oktyabr", "noyabr", "dekabr"];
+const monthLabel = (ym: string) => `${MONTHS_FULL[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}`;
+const money = (v: number) => `${String(Math.round(v)).replace(/\B(?=(\d{3})+(?!\d))/g, " ")} so'm`;
+
+// ---- context & permissions ------------------------------------------------------
+type Ctx = { user: User; perms: Set<Permission> };
+function context(token?: string): Ctx {
+  const user = token?.startsWith("mock-") ? getDb().users.find((u) => u.id === token.slice(5) && u.active) : undefined;
+  if (!user) return fail(401, "Sessiya tugagan. Qaytadan kiring.");
+  return { user, perms: new Set(getDb().rolePermissions[user.role] ?? []) };
+}
+const can = (ctx: Ctx, ...perms: Permission[]) => perms.some((p) => ctx.perms.has(p) && !(isFinance(p) && FINANCE_LOCKED.includes(ctx.user.role)));
+const need = (ctx: Ctx, ...perms: Permission[]) => { if (!can(ctx, ...perms)) fail(403, "Bu amal uchun huquqingiz yo'q."); };
+const isRole = (ctx: Ctx, ...roles: Role[]) => roles.includes(ctx.user.role);
+
+/** Branch the caller may see: administrators are pinned to their branch; directors and managers see all (or the one they ask for). */
+function branchScope(ctx: Ctx, requested?: unknown): string | null {
+  if (BRANCH_PINNED.includes(ctx.user.role) || isRole(ctx, "teacher", "student")) return ctx.user.branchId;
+  return typeof requested === "string" && requested ? requested : null;
+}
+const inBranch = (scope: string | null, branchId: string) => !scope || scope === branchId;
+
+function teacherGroupIds(ctx: Ctx) { return new Set(getDb().groups.filter((g) => g.teacherId === ctx.user.personId).map((g) => g.id)); }
+function studentGroupIds(studentId: string) { return new Set(getDb().enrollments.filter((e) => e.studentId === studentId && e.status !== "terminated").map((e) => e.groupId)); }
+
+/** Groups the caller may read. */
+function visibleGroups(ctx: Ctx, branch?: unknown): Group[] {
+  const data = getDb();
+  if (isRole(ctx, "teacher")) { const own = teacherGroupIds(ctx); return data.groups.filter((g) => own.has(g.id)); }
+  if (isRole(ctx, "student")) { const own = studentGroupIds(ctx.user.personId ?? ""); return data.groups.filter((g) => own.has(g.id)); }
+  need(ctx, "academic.read", "students.read");
+  const scope = branchScope(ctx, branch);
+  return data.groups.filter((g) => inBranch(scope, g.branchId));
+}
+function canSeeStudent(ctx: Ctx, studentId: string) {
+  const data = getDb();
+  if (isRole(ctx, "student")) return ctx.user.personId === studentId;
+  if (isRole(ctx, "teacher")) { const own = teacherGroupIds(ctx); return data.enrollments.some((e) => e.studentId === studentId && own.has(e.groupId)); }
+  if (!can(ctx, "students.read")) return false;
+  const s = data.students.find((x) => x.id === studentId);
+  return !!s && inBranch(branchScope(ctx), s.branchId);
+}
+
+function audit(ctx: Ctx, action: string, entity: string, entityId: string, details: string) {
+  getDb().audit.unshift({ id: nextId("au"), at: new Date().toISOString(), userId: ctx.user.id, userName: ctx.user.fullName, action, entity, entityId, details });
+  if (getDb().audit.length > 2000) getDb().audit.length = 2000;
+}
+
+// ---- finance redaction -------------------------------------------------------------
+/** Keys that carry money. Removed from every response for callers without finance access. */
+const FINANCE_KEYS = new Set(["monthlyFee", "priceHistory", "billing", "account", "finance"]);
+function redact(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(redact);
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).filter(([k]) => !FINANCE_KEYS.has(k)).map(([k, v]) => [k, redact(v)]));
+  return value;
+}
+
+// ---- month locking -------------------------------------------------------------------
+function latestReport(month: string, branchId: string | null = null) {
+  return getDb().reports.filter((r) => r.month === month && r.branchId === branchId).sort((a, b) => b.version - a.version)[0];
+}
+const isLocked = (date: string) => { const r = latestReport(monthOf(date)); return !!r && (r.status === "approved" || r.status === "archived"); };
+function assertOpen(date: string) {
+  if (isLocked(date)) fail(409, `${monthLabel(monthOf(date))} hisoboti tasdiqlangan — bu oyga o'zgartirish kiritib bo'lmaydi. Direktor "Tuzatish versiyasi"ni ochishi kerak.`);
+}
+
+// ---- derived data -------------------------------------------------------------------
+const byId = <T extends { id: string }>(xs: T[], id: string) => xs.find((x) => x.id === id);
+function lessonRow(l: Lesson): LessonRow {
+  const data = getDb();
+  const g = byId(data.groups, l.groupId);
+  const t = byId(data.teachers, l.teacherId);
+  return { ...l, groupName: g?.name ?? "—", courseName: byId(data.courses, l.courseId)?.name ?? "—", teacherName: t ? fullName(t) : "—", roomName: byId(data.rooms, l.roomId)?.name ?? "—",
+    studentCount: data.enrollments.filter((e) => e.groupId === l.groupId && e.status === "active").length };
+}
+const attended = (r: AttendanceRecord) => r.mark === "present" || r.mark === "late";
+function recordsWhere(filter: (l: Lesson, r: AttendanceRecord) => boolean) {
+  const data = getDb(); const out: AttendanceRecord[] = [];
+  data.lessons.forEach((l) => (data.attendance[l.id] ?? []).forEach((r) => { if (filter(l, r)) out.push(r); }));
+  return out;
+}
+function rate(records: AttendanceRecord[]) { const counted = records.filter((r) => r.mark !== "excused"); return pct(counted.filter(attended).length, counted.length); }
+function gradesOf(records: AttendanceRecord[]) { return avg(records.map((r) => r.grade).filter((g): g is number => g !== null)); }
+
+function studentRow(s: Student, withAccount = false): StudentRow {
+  const data = getDb();
+  const active = data.enrollments.filter((e) => e.studentId === s.id && (e.status === "active" || e.status === "frozen"));
+  const recs = recordsWhere((_, r) => r.studentId === s.id);
+  const row: StudentRow = { ...s, activeCourses: active.filter((e) => e.status === "active").length, groupNames: active.map((e) => byId(data.groups, e.groupId)?.name ?? "—"), attendanceRate: rate(recs), averageGrade: gradesOf(recs) };
+  if (withAccount) row.account = summaryOf(accountOf(data, s.id, todayIso()));
+  return row;
+}
+function groupRow(g: Group): GroupRow {
+  const data = getDb(); const t = byId(data.teachers, g.teacherId);
+  return { ...g, courseName: byId(data.courses, g.courseId)?.name ?? "—", teacherName: t ? fullName(t) : "—", roomName: byId(data.rooms, g.roomId)?.name ?? "—",
+    enrolled: data.enrollments.filter((e) => e.groupId === g.id && e.status === "active").length,
+    attendanceRate: rate(recordsWhere((l) => l.groupId === g.id)) };
+}
+function weeklyHours(teacherId: string) {
+  return getDb().groups.filter((g) => g.teacherId === teacherId && g.status === "active").reduce((s, g) => s + (g.days.length * g.durationMinutes) / 60, 0);
+}
+function teacherRow(t: MockDb["teachers"][number]): TeacherRow {
+  const data = getDb();
+  const lessons = data.lessons.filter((l) => l.teacherId === t.id && l.status === "done");
+  return { ...t, groups: data.groups.filter((g) => g.teacherId === t.id && g.status === "active").length, weeklyHours: weeklyHours(t.id), attendanceOnTime: pct(lessons.filter((l) => l.attendanceTaken).length, lessons.length) };
+}
+
+// ---- schedule rules ----------------------------------------------------------------------
+const holidayOn = (date: string, branchId: string) => getDb().holidays.find((h) => h.date === date && (h.branchId === null || h.branchId === branchId));
+function assertWorkingTime(branchId: string, date: string | null, start: string, end: string) {
+  const b = byId(getDb().branches, branchId);
+  if (!b) return;
+  const wh = b.workingHours;
+  if (start < wh.start || end > wh.end) fail(422, `${b.name} filiali ish vaqtidan tashqarida (${wh.start}–${wh.end}).`);
+  if (date) {
+    if (!wh.days.includes(isoWeekday(new Date(`${date}T00:00:00`)))) fail(422, `${b.name} filiali bu kuni ishlamaydi.`);
+    const h = holidayOn(date, branchId);
+    if (h) fail(422, `Bu kun bayram: ${h.name}.`);
+  }
+}
+const overlaps = (a: { date: string; start: string; end: string }, b: { date: string; start: string; end: string }) => a.date === b.date && a.start < b.end && b.start < a.end;
+function conflictsFor(candidate: Pick<Lesson, "date" | "start" | "end" | "teacherId" | "roomId" | "groupId"> & { id?: string }): Conflict[] {
+  const data = getDb(); const out: Conflict[] = [];
+  const room = byId(data.rooms, candidate.roomId);
+  data.lessons.forEach((l) => {
+    if (l.id === candidate.id || l.status === "cancelled" || !overlaps(l, candidate)) return;
+    const kinds: ConflictKind[] = [];
+    if (l.teacherId === candidate.teacherId) kinds.push("teacher");
+    if (l.roomId === candidate.roomId && !room?.online) kinds.push("room");
+    if (l.groupId === candidate.groupId) kinds.push("group");
+    const r = lessonRow(l);
+    kinds.forEach((kind) => out.push({ kind, lessonId: l.id, label: `${r.groupName} · ${r.teacherName} · ${r.roomName} · ${l.start}–${l.end}` }));
+  });
+  return out;
+}
+/** Lessons for a group's weekly pattern; days off and holidays are skipped. */
+function generateLessons(group: Group, from: string, weeks = 12) {
+  const out: Lesson[] = [];
+  const end = addDays(new Date(`${from}T00:00:00`), weeks * 7);
+  const branch = byId(getDb().branches, group.branchId);
+  for (let d = new Date(`${from}T00:00:00`); d < end; d = addDays(d, 1)) {
+    if (!group.days.includes(isoWeekday(d))) continue;
+    if (branch && !branch.workingHours.days.includes(isoWeekday(d))) continue;
+    if (holidayOn(isoDate(d), group.branchId)) continue;
+    out.push({ id: nextId("l"), groupId: group.id, courseId: group.courseId, branchId: group.branchId, teacherId: group.teacherId, roomId: group.roomId, date: isoDate(d),
+      start: group.startTime, end: addMinutes(group.startTime, group.durationMinutes), topic: "", homework: "", status: "scheduled", cancelReason: "", attendanceTaken: false });
+  }
+  return out;
+}
+
+// ---- validation -------------------------------------------------------------------------
+function required(body: Record<string, unknown>, fields: Record<string, string>) {
+  const missing = Object.entries(fields).filter(([k]) => body?.[k] === undefined || body?.[k] === null || String(body[k]).trim() === "").map(([, label]) => label);
+  if (missing.length) fail(422, `To'ldirilmagan: ${missing.join(", ")}`);
+}
+const TIME = /^\d{2}:\d{2}$/, DATE = /^\d{4}-\d{2}-\d{2}$/;
+const pick = (src: any, keys: string[]) => Object.fromEntries(keys.filter((k) => src?.[k] !== undefined).map((k) => [k, src[k]]));
+function amountOf(v: unknown, label = "Summa", max = 100_000_000) {
+  const n = Number(v);
+  if (!Number.isInteger(n) || n <= 0) fail(422, `${label} musbat butun son bo'lishi kerak.`);
+  if (n > max) fail(422, `${label} juda katta.`);
+  return n;
+}
+function discountOf(d: any, fee: number): Discount {
+  if (!d || d.kind === "none" || !Number(d.value)) return { kind: "none", value: 0, reason: "" };
+  const value = Number(d.value);
+  if (d.kind === "percent" && (value <= 0 || value > 100)) fail(422, "Chegirma foizi 1 dan 100 gacha bo'lsin.");
+  if (d.kind === "amount" && (!Number.isInteger(value) || value <= 0 || value > fee)) fail(422, "Chegirma summasi oylik to'lovdan oshmasin.");
+  if (!String(d.reason ?? "").trim()) fail(422, "Chegirma sababini yozing.");
+  return { kind: d.kind, value, reason: String(d.reason).trim() };
+}
+
+// ---- simulated month-end scheduler ------------------------------------------------------------
+/**
+ * Stands in for the backend job that runs at 00:05 on the 1st of every month
+ * (docs/API_CONTRACTS.md §Scheduler): it generates a draft accounting report for
+ * the month that just ended. On a fresh demo database it also creates an
+ * approved report for the month before, so the archive is not empty.
+ */
+function monthEndTick() {
+  const data = getDb();
+  const prev = prevMonth(monthOf(todayIso()));
+  if (data.monthEndRuns.includes(prev)) return;
+  const fresh = data.monthEndRuns.length === 0 && data.reports.length === 0;
+  if (fresh) {
+    const older = prevMonth(prev);
+    const r = createReport(older, null, "Avtomatik (oy yakuni)", true);
+    Object.assign(r, { status: "approved", approvedAt: `${monthOf(todayIso())}-01T09:30:00.000Z`, approvedByName: "Yo'ldoshev Anvar" });
+    data.monthEndRuns.push(older);
+  }
+  if (!latestReport(prev)) createReport(prev, null, "Avtomatik (oy yakuni)", true);
+  data.monthEndRuns.push(prev);
+  persist();
+}
+function createReport(month: string, branchId: string | null, byName: string, automatic: boolean, supersedes: MonthlyReport | null = null, reason = ""): MonthlyReport {
+  const data = getDb();
+  const built = buildMonthlyReport(data, month, branchId);
+  const report: MonthlyReport = {
+    id: `RPT-${month}-${branchId ?? "ALL"}-v${(supersedes?.version ?? 0) + 1}`, month, version: (supersedes?.version ?? 0) + 1, status: "draft", branchId,
+    generatedAt: new Date().toISOString(), generatedByName: byName, automatic, approvedAt: null, approvedByName: "", archivedAt: null,
+    correctionReason: reason, supersedes: supersedes?.id ?? null, ...built,
+  };
+  data.reports.push(report);
+  return report;
+}
+
+// ---- request handling --------------------------------------------------------------------
+export type MockRequest = { method: string; path: string; query: Record<string, unknown>; body: any; token?: string };
+
+export function handleMockRequest<T>(req: MockRequest): T {
+  const result = route(req);
+  let ctx: Ctx | null = null;
+  try { ctx = req.token ? context(req.token) : null; } catch { ctx = null; }
+  const safe = ctx && !can(ctx, "finance.read") && !isRole(ctx, "student") ? redact(result) : result;
+  return clone(safe) as T;
+}
+
+function route({ method, path, query, body, token }: MockRequest): unknown {
+  const seg = path.split("?")[0].split("/").filter(Boolean);
+  const [res, id, sub] = seg;
+  const data = getDb();
+
+  // -- auth (no session needed for login)
+  if (res === "auth" && id === "login" && method === "POST") {
+    const user = data.users.find((u) => u.username === String(body?.username ?? "").trim());
+    if (!user || data.passwords[user.id] !== body?.password) fail(401, "Login yoki parol noto'g'ri.");
+    if (!user!.active) fail(403, "Hisob bloklangan. Direktorga murojaat qiling.");
+    user!.lastLoginAt = new Date().toISOString(); persist();
+    return session(user!);
+  }
+  const ctx = context(token);
+  monthEndTick();
+  if (res === "auth" && id === "me") return session(ctx.user);
+  if (res === "auth" && id === "password" && method === "POST") {
+    if (data.passwords[ctx.user.id] !== body?.currentPassword) fail(422, "Joriy parol noto'g'ri.");
+    if (String(body?.newPassword ?? "").length < 8) fail(422, "Yangi parol kamida 8 belgidan iborat bo'lsin.");
+    data.passwords[ctx.user.id] = body.newPassword; audit(ctx, "password.change", "user", ctx.user.id, ""); persist();
+    return { ok: true };
+  }
+
+  switch (res) {
+    case "search": return search(ctx, String(query.q ?? ""));
+    case "branches": return branches(ctx, method, id, body);
+    case "holidays": return holidays(ctx, method, id, body);
+    case "rooms": return rooms(ctx, method, id, query, body);
+    case "courses": return courses(ctx, method, id, sub, query, body);
+    case "teachers": return teachers(ctx, method, id, query, body);
+    case "students": return students(ctx, method, id, sub, query, body);
+    case "enrollments": return enrollmentsRoute(ctx, method, id, sub, query, body);
+    case "applications": return applications(ctx, method, id, sub, query, body);
+    case "groups": return groupsRoute(ctx, method, id, sub, query, body);
+    case "lessons":
+      if (method === "POST" && !id) { need(ctx, "lessons.write"); return createLesson(ctx, body); }
+      return lessonsRoute(ctx, method, id, sub, query, body);
+    case "payments": return paymentsRoute(ctx, method, id, sub, query, body);
+    case "adjustments": if (method !== "POST") fail(405, "Tuzatishni faqat yangi yozuv sifatida qo'shish mumkin."); return createAdjustment(ctx, body);
+    case "debts": if (method !== "GET") fail(405, "Qarz avtomatik hisoblanadi — uni qo'lda o'zgartirib bo'lmaydi."); return debts(ctx, query);
+    case "finance": if (method !== "GET") fail(405, "Faqat o'qish uchun."); return financeSummary(ctx, query);
+    case "me":
+      if (method !== "GET") fail(405, "Faqat o'qish uchun.");
+      if (id === "account") { if (!isRole(ctx, "student") || !ctx.user.personId) fail(403, "Faqat o'quvchi uchun"); return studentAccountView(ctx.user.personId!); }
+      break;
+    case "payment-methods": return paymentMethods(ctx, method, id, body);
+    case "billing-settings":
+      if (method === "GET") { need(ctx, "finance.read", "billing.manage"); return data.billing; }
+      need(ctx, "billing.manage");
+      return saveBilling(ctx, body);
+    case "accounting": return accounting(ctx, method, id, sub, seg[3], query, body);
+    case "dashboards": return adminDashboard(ctx, query);
+    case "reports": return reports(ctx, id, query);
+    case "users": return usersRoute(ctx, method, id, sub, query, body);
+    case "roles": {
+      if (method === "GET") { need(ctx, "roles.manage", "users.manage"); return data.rolePermissions; }
+      need(ctx, "roles.manage");
+      if (!(ROLES as readonly string[]).includes(id)) fail(404, "Rol topilmadi");
+      const role = id as Role;
+      const perms: Permission[] = (body?.permissions ?? []).filter((p: string) => p in PERMISSIONS);
+      if (FINANCE_LOCKED.includes(role) && perms.some(isFinance)) fail(422, "Menejer va ustozga moliyaviy huquq berib bo'lmaydi.");
+      const missing = (LOCKED_GRANTS[role] ?? []).filter((p) => !perms.includes(p));
+      if (missing.length) fail(422, "Direktordan xodimlar va rollarni boshqarish huquqini olib bo'lmaydi.");
+      data.rolePermissions[role] = perms; audit(ctx, "role.update", "role", role, perms.join(", ")); persist();
+      return data.rolePermissions;
+    }
+    case "settings":
+      if (method === "GET") return data.settings;
+      need(ctx, "settings.manage");
+      data.settings = { ...data.settings, ...pick(body, ["organizationName", "academicYear", "gradeScale", "attendanceEditDays", "defaultLessonMinutes", "sessionTimeoutMinutes"]) };
+      audit(ctx, "settings.update", "settings", "-", ""); persist();
+      return data.settings;
+    case "audit": {
+      need(ctx, "audit.read");
+      const q = String(query.q ?? "").toLowerCase();
+      const items = data.audit.filter((a) => (!q || `${a.userName} ${a.action} ${a.entity} ${a.details}`.toLowerCase().includes(q)) && (!query.entity || a.entity === query.entity));
+      return paged(items, query);
+    }
+  }
+  return fail(404, `Mock API bu so'rovni bilmaydi: ${method} ${path}`);
+}
+
+function session(user: User): Session {
+  const perms = (getDb().rolePermissions[user.role] ?? []).filter((p) => !(isFinance(p) && FINANCE_LOCKED.includes(user.role)));
+  return { token: `mock-${user.id}`, user: clone(user), permissions: clone(perms) };
+}
+function paged<T>(items: T[], query: Record<string, unknown>): Paged<T> {
+  const pageSize = Math.min(500, Math.max(1, Number(query.pageSize) || 25));
+  const page = Math.max(1, Number(query.page) || 1);
+  return { items: items.slice((page - 1) * pageSize, page * pageSize), total: items.length, page, pageSize };
+}
+
+function search(ctx: Ctx, q: string) {
+  const term = q.trim().toLowerCase();
+  if (term.length < 2 || isRole(ctx, "student")) return [];
+  const data = getDb();
+  const groups = visibleGroups(ctx);
+  const gIds = new Set(groups.map((g) => g.id));
+  const studentIds = new Set(data.enrollments.filter((e) => gIds.has(e.groupId)).map((e) => e.studentId));
+  const hits = [
+    ...data.students.filter((s) => (can(ctx, "students.read") ? canSeeStudent(ctx, s.id) : studentIds.has(s.id))
+      && (`${fullName(s)} ${s.phone} ${s.code}`.toLowerCase().includes(term) || (/^[\d\s+()-]{7,}$/.test(term) && s.phone.replace(/\D/g, "").includes(term.replace(/\D/g, "").slice(-9)))))
+      .slice(0, 6).map((s) => ({ kind: "student" as const, id: s.id, title: fullName(s), subtitle: `${s.code} · ${s.phone}` })),
+    ...groups.filter((g) => g.name.toLowerCase().includes(term)).slice(0, 4).map((g) => { const r = groupRow(g); return { kind: "group" as const, id: g.id, title: g.name, subtitle: `${r.courseName} · ${r.teacherName}` }; }),
+  ];
+  if (can(ctx, "academic.read")) {
+    const scope = branchScope(ctx);
+    hits.push(...data.teachers.filter((t) => inBranch(scope, t.branchId) && fullName(t).toLowerCase().includes(term)).slice(0, 3).map((t) => ({ kind: "teacher" as const, id: t.id, title: fullName(t), subtitle: t.subjects.join(", ") })) as never[]);
+  }
+  return hits;
+}
+
+function branches(ctx: Ctx, method: string, id: string | undefined, body: any) {
+  const data = getDb();
+  if (method === "GET") return data.branches;
+  need(ctx, "branches.manage");
+  const hours = (wh: any) => {
+    if (!wh) return undefined;
+    if (!TIME.test(wh.start) || !TIME.test(wh.end) || wh.start >= wh.end) fail(422, "Ish vaqti noto'g'ri: boshlanishi tugashidan oldin bo'lsin.");
+    if (!Array.isArray(wh.days) || !wh.days.length) fail(422, "Kamida bitta ish kunini tanlang.");
+    return { start: wh.start, end: wh.end, days: [...wh.days].sort() };
+  };
+  if (method === "POST") {
+    required(body, { name: "Nomi", code: "Kod" });
+    if (data.branches.some((b) => b.code.toUpperCase() === String(body.code).toUpperCase())) fail(409, "Bu filial kodi band.");
+    const b = { id: nextId("b"), code: String(body.code).toUpperCase(), name: body.name, address: body.address ?? "", active: true, workingHours: hours(body.workingHours) ?? { start: "08:00", end: "21:00", days: [1, 2, 3, 4, 5, 6] } };
+    data.branches.push(b); audit(ctx, "branch.create", "branch", b.id, b.name); persist(); return b;
+  }
+  const b = byId(data.branches, id ?? "") ?? fail(404, "Filial topilmadi");
+  const wh = hours(body?.workingHours);
+  Object.assign(b, pick(body, ["name", "address", "active"]), wh ? { workingHours: wh } : {});
+  audit(ctx, "branch.update", "branch", b!.id, `${b!.name}${wh ? ` · ${wh.start}–${wh.end}` : ""}`); persist(); return b;
+}
+
+/** Holidays: adding one cancels that day's lessons; removing it restores them. */
+function holidays(ctx: Ctx, method: string, id: string | undefined, body: any) {
+  const data = getDb();
+  if (method === "GET") return [...data.holidays].sort((a, b) => a.date.localeCompare(b.date));
+  need(ctx, "branches.manage");
+  if (method === "POST") {
+    required(body, { date: "Sana", name: "Nomi" });
+    if (!DATE.test(body.date)) fail(422, "Sana formati noto'g'ri");
+    const branchId = body.branchId || null;
+    if (data.holidays.some((h) => h.date === body.date && (h.branchId === branchId || h.branchId === null))) fail(409, "Bu sana allaqachon bayram/dam olish kuni.");
+    const h = { id: nextId("h"), date: body.date, name: String(body.name).trim(), branchId };
+    data.holidays.push(h);
+    const reason = `Bayram: ${h.name}`;
+    const hit = data.lessons.filter((l) => l.date === h.date && l.status === "scheduled" && (!branchId || l.branchId === branchId));
+    hit.forEach((l) => { l.status = "cancelled"; l.cancelReason = reason; });
+    audit(ctx, "holiday.create", "holiday", h.id, `${h.date} ${h.name}; ${hit.length} dars bekor qilindi`); persist();
+    return { holiday: h, lessonsCancelled: hit.length };
+  }
+  if (method === "DELETE") {
+    const h = byId(data.holidays, id ?? "") ?? fail(404, "Topilmadi");
+    data.holidays = data.holidays.filter((x) => x.id !== h!.id);
+    const restored = data.lessons.filter((l) => l.date === h!.date && l.status === "cancelled" && l.cancelReason === `Bayram: ${h!.name}` && !conflictsFor(l).length);
+    restored.forEach((l) => { l.status = "scheduled"; l.cancelReason = ""; });
+    audit(ctx, "holiday.delete", "holiday", h!.id, `${h!.date} ${h!.name}; ${restored.length} dars tiklandi`); persist();
+    return { lessonsRestored: restored.length };
+  }
+  return fail(404, "Noma'lum amal");
+}
+
+function rooms(ctx: Ctx, method: string, id: string | undefined, query: any, body: any) {
+  const data = getDb();
+  if (method === "GET") { const scope = isRole(ctx, "teacher", "student") ? null : branchScope(ctx, query.branchId); return data.rooms.filter((r) => inBranch(scope, r.branchId) && (query.branchId ? r.branchId === query.branchId : true)); }
+  need(ctx, "rooms.write");
+  if (method === "POST") {
+    required(body, { name: "Nomi", capacity: "Sig'im" });
+    const branchId = ctx.user.branchId ?? body.branchId ?? fail(422, "Filialni tanlang");
+    const r = { id: nextId("r"), name: body.name, capacity: Number(body.capacity), equipment: body.equipment ?? "", online: !!body.online, active: true, branchId: branchId as string };
+    data.rooms.push(r); audit(ctx, "room.create", "room", r.id, r.name); persist(); return r;
+  }
+  const r = byId(data.rooms, id ?? "") ?? fail(404, "Xona topilmadi");
+  if (!inBranch(branchScope(ctx), r!.branchId)) fail(403, "Boshqa filial xonasi");
+  Object.assign(r, pick(body, ["name", "capacity", "equipment", "online", "active"])); audit(ctx, "room.update", "room", r!.id, r!.name); persist(); return r;
+}
+
+function courses(ctx: Ctx, method: string, id: string | undefined, sub: string | undefined, query: any, body: any) {
+  const data = getDb();
+  if (sub === "materials") {
+    const course = byId(data.courses, id ?? "") ?? fail(404, "Kurs topilmadi");
+    if (method === "GET") return data.materials.filter((m) => m.courseId === course!.id).sort((a, b) => b.addedAt.localeCompare(a.addedAt));
+    if (isRole(ctx, "teacher")) { if (!can(ctx, "lessons.content") || !visibleGroups(ctx).some((g) => g.courseId === course!.id)) fail(403, "Bu kurs sizga biriktirilmagan"); }
+    else need(ctx, "courses.write", "lessons.content");
+    required(body, { title: "Sarlavha", url: "Havola" });
+    const m = { id: nextId("m"), courseId: course!.id, title: body.title, url: body.url, kind: body.kind === "file" ? "file" as const : "link" as const, addedAt: new Date().toISOString() };
+    data.materials.push(m); audit(ctx, "material.add", "course", course!.id, m.title); persist(); return m;
+  }
+  if (method === "GET") {
+    const scope = isRole(ctx, "teacher", "student") ? null : branchScope(ctx, query.branchId);
+    return data.courses.map((c) => {
+      const groups = data.groups.filter((g) => g.courseId === c.id && g.status === "active" && inBranch(scope, g.branchId));
+      const ids = new Set(groups.map((g) => g.id));
+      return { ...c, activeGroups: groups.length, activeStudents: new Set(data.enrollments.filter((e) => ids.has(e.groupId) && e.status === "active").map((e) => e.studentId)).size };
+    });
+  }
+  need(ctx, "courses.write");
+  const feeOf = (v: unknown) => { const n = Number(v); if (!Number.isInteger(n) || n < 0 || n > 100_000_000) fail(422, "Oylik narx butun son bo'lishi kerak (so'm)."); return n; };
+  if (method === "POST") {
+    required(body, { name: "Nomi", totalLessons: "Darslar soni", monthlyFee: "Oylik narx" });
+    const fee = feeOf(body.monthlyFee);
+    const c = { id: nextId("c"), name: body.name, level: body.level ?? "", description: body.description ?? "", durationMonths: Number(body.durationMonths) || 1, totalLessons: Number(body.totalLessons), lessonMinutes: Number(body.lessonMinutes) || 90, active: true,
+      monthlyFee: fee, priceHistory: [{ from: todayIso(), fee, by: ctx.user.fullName }] };
+    data.courses.push(c); audit(ctx, "course.create", "course", c.id, `${c.name}; ${money(fee)}`); persist(); return c;
+  }
+  const c = byId(data.courses, id ?? "") ?? fail(404, "Kurs topilmadi");
+  Object.assign(c, pick(body, ["name", "level", "description", "durationMonths", "totalLessons", "lessonMinutes", "active"]));
+  if (body?.monthlyFee !== undefined && feeOf(body.monthlyFee) !== c!.monthlyFee) {
+    const fee = feeOf(body.monthlyFee);
+    c!.priceHistory = [...(c!.priceHistory ?? []), { from: todayIso(), fee, by: ctx.user.fullName }];
+    audit(ctx, "course.price", "course", c!.id, `${c!.name}: ${money(c!.monthlyFee ?? 0)} → ${money(fee)} (faqat yangi yozilishlar uchun)`);
+    c!.monthlyFee = fee;
+  }
+  audit(ctx, "course.update", "course", c!.id, c!.name); persist(); return c;
+}
+
+function teachers(ctx: Ctx, method: string, id: string | undefined, query: any, body: any) {
+  const data = getDb();
+  if (method === "GET") {
+    need(ctx, "academic.read");
+    const scope = branchScope(ctx, query.branchId);
+    if (id) { const t = byId(data.teachers, id) ?? fail(404, "Ustoz topilmadi"); if (!inBranch(scope, t!.branchId)) fail(403, "Boshqa filial"); return teacherRow(t!); }
+    const q = String(query.q ?? "").toLowerCase();
+    return data.teachers.filter((t) => inBranch(scope, t.branchId) && (!q || `${fullName(t)} ${t.subjects.join(" ")}`.toLowerCase().includes(q))).map(teacherRow);
+  }
+  need(ctx, "teachers.write");
+  if (method === "POST") {
+    required(body, { lastName: "Familiya", firstName: "Ism", phone: "Telefon" });
+    const branchId = ctx.user.branchId ?? body.branchId ?? fail(422, "Filialni tanlang");
+    const t = { id: nextId("t"), firstName: body.firstName, lastName: body.lastName, middleName: body.middleName ?? "", phone: body.phone, email: body.email ?? "", branchId: branchId as string, subjects: body.subjects ?? [], maxWeeklyHours: Number(body.maxWeeklyHours) || 20, active: true };
+    data.teachers.push(t); audit(ctx, "teacher.create", "teacher", t.id, fullName(t)); persist(); return t;
+  }
+  const t = byId(data.teachers, id ?? "") ?? fail(404, "Ustoz topilmadi");
+  if (!inBranch(branchScope(ctx), t!.branchId)) fail(403, "Boshqa filial");
+  Object.assign(t, pick(body, ["firstName", "lastName", "middleName", "phone", "email", "subjects", "maxWeeklyHours", "active"])); audit(ctx, "teacher.update", "teacher", t!.id, fullName(t!)); persist(); return t;
+}
+
+// ---- students & registration ---------------------------------------------------------------
+type EnrollmentInput = { groupId: string; startDate?: string; monthlyFee?: number; discount?: Discount; mode?: "enrollment" | "calendar" };
+
+function students(ctx: Ctx, method: string, id: string | undefined, sub: string | undefined, query: any, body: any) {
+  const data = getDb();
+  const money = can(ctx, "finance.read");
+  if (sub === "progress") { if (!canSeeStudent(ctx, id ?? "")) fail(403, "Bu o'quvchi ma'lumotiga ruxsat yo'q"); return progress(ctx, id!); }
+  if (sub === "account") {
+    if (!(money || (isRole(ctx, "student") && ctx.user.personId === id)) || !canSeeStudent(ctx, id ?? "")) fail(403, "Bu ma'lumotga ruxsat yo'q");
+    return studentAccountView(id!);
+  }
+  if (method === "GET" && id) { if (!canSeeStudent(ctx, id)) fail(403, "Bu o'quvchi ma'lumotiga ruxsat yo'q"); return studentRow(byId(data.students, id) ?? fail(404, "O'quvchi topilmadi"), money); }
+  if (method === "GET") {
+    need(ctx, "students.read");
+    const scope = branchScope(ctx, query.branchId);
+    const q = String(query.q ?? "").toLowerCase().trim();
+    const qd = q.replace(/\D/g, "");
+    const phoneHit = (s: Student) => qd.length >= 7 && q.replace(/[\d\s+()-]/g, "") === "" && [s.phone, s.guardianPhone].some((p) => p.replace(/\D/g, "").includes(qd.length > 9 ? qd.slice(-9) : qd));
+    const inGroup = query.groupId ? new Set(data.enrollments.filter((e) => e.groupId === query.groupId && e.status !== "terminated").map((e) => e.studentId)) : null;
+    const inCourse = query.courseId ? new Set(data.enrollments.filter((e) => e.courseId === query.courseId && (e.status === "active" || e.status === "frozen")).map((e) => e.studentId)) : null;
+    let rows = data.students.filter((s) => inBranch(scope, s.branchId) && (query.status ? s.status === query.status : s.status === "active") && (!inGroup || inGroup.has(s.id)) && (!inCourse || inCourse.has(s.id))
+      && (!q || phoneHit(s) || `${fullName(s)} ${s.middleName} ${s.phone} ${s.code} ${s.guardianPhone}`.toLowerCase().includes(q))).map((s) => studentRow(s, money));
+    if (query.filter === "risk") rows = rows.filter((r) => (r.attendanceRate ?? 100) < 80 || (r.averageGrade ?? 12) < 7);
+    if (query.filter === "frozen") rows = rows.filter((r) => data.enrollments.some((e) => e.studentId === r.id && e.status === "frozen"));
+    if (query.filter === "new") { const since = addDays(new Date(), -7).toISOString(); rows = rows.filter((r) => r.registeredAt >= since); }
+    if (query.filter === "debtors" && money) rows = rows.filter((r) => (r.account?.debt ?? 0) > 0);
+    const sort = String(query.sort ?? "name");
+    rows.sort((a, b) => sort === "registered" ? b.registeredAt.localeCompare(a.registeredAt) : sort === "attendance" ? (a.attendanceRate ?? 101) - (b.attendanceRate ?? 101)
+      : sort === "debt" && money ? (b.account?.debt ?? 0) - (a.account?.debt ?? 0) : fullName(a).localeCompare(fullName(b)));
+    return paged(rows, query);
+  }
+  need(ctx, "students.write");
+  if (method === "POST") return register(ctx, body);
+  const s = byId(data.students, id ?? "") ?? fail(404, "O'quvchi topilmadi");
+  if (!inBranch(branchScope(ctx), s!.branchId)) fail(403, "Boshqa filial o'quvchisi");
+  if (body?.status === "archived" && data.enrollments.some((e) => e.studentId === s!.id && (e.status === "active" || e.status === "frozen"))) fail(422, "Avval o'quvchining barcha kurslarini yakunlang, keyin arxivlang.");
+  if (body?.status !== undefined && body.status !== "active" && body.status !== "archived") fail(422, "Holat noto'g'ri");
+  Object.assign(s, pick(body, ["firstName", "lastName", "middleName", "birthDate", "phone", "guardianName", "guardianPhone", "notes", "status"]));
+  audit(ctx, "student.update", "student", s!.id, fullName(s!)); persist(); return s;
+}
+
+/**
+ * One-step registration: student + any number of course enrollments (each with
+ * its own start date and billing) + optional first payment + a login.
+ * All-or-nothing: everything is validated before anything is saved.
+ */
+function register(ctx: Ctx, body: any) {
+  const data = getDb();
+  required(body, { lastName: "Familiya", firstName: "Ism", phone: "Telefon" });
+  const digits = String(body.phone).replace(/\D/g, "");
+  if (digits.length < 9) fail(422, "Telefon raqamini to'liq kiriting.");
+  const dupe = data.students.find((s) => s.phone.replace(/\D/g, "") === digits && s.status === "active");
+  if (dupe && !body.allowDuplicate) fail(409, `Bu telefon raqami bilan o'quvchi bor: ${fullName(dupe)} (${dupe.code})`);
+  const branchId = (BRANCH_PINNED.includes(ctx.user.role) ? ctx.user.branchId : body.branchId) ?? fail(422, "Filialni tanlang");
+  if (!byId(data.branches, branchId as string)) fail(422, "Filial topilmadi");
+  const items: EnrollmentInput[] = Array.isArray(body.enrollments) ? body.enrollments : (body.groupIds ?? []).map((groupId: string) => ({ groupId }));
+  if (new Set(items.map((i) => i.groupId)).size !== items.length) fail(422, "Bir guruh ikki marta tanlangan.");
+  const s: Student = { id: nextId("s"), code: `KE-${10000 + data.students.length + 1}`, firstName: String(body.firstName).trim(), lastName: String(body.lastName).trim(), middleName: body.middleName ?? "", birthDate: body.birthDate || null,
+    phone: body.phone, guardianName: body.guardianName ?? "", guardianPhone: body.guardianPhone ?? "", branchId: branchId as string, status: "active", registeredAt: new Date().toISOString(), registeredByName: ctx.user.fullName, notes: body.notes ?? "" };
+  const created = items.map((item) => buildEnrollment(ctx, s, item));
+  let firstPayment: Payment | null = null;
+  const fp = body.firstPayment;
+  if (fp && Number(fp.amount) > 0) {
+    if (!can(ctx, "payments.write")) fail(403, "To'lov qabul qilish huquqi yo'q");
+    const idx = fp.enrollmentIndex === null || fp.enrollmentIndex === undefined ? null : Number(fp.enrollmentIndex);
+    firstPayment = buildPayment(ctx, s, { kind: "payment", amount: fp.amount, methodId: fp.methodId, date: fp.date || todayIso(), reference: fp.reference, note: "Ro'yxatga olishda", enrollmentId: idx !== null ? created[idx]?.id ?? null : null }, created);
+  }
+  data.students.push(s);
+  created.forEach((e) => data.enrollments.push(e));
+  if (firstPayment) data.payments.push(firstPayment);
+  if (body.applicationId) { const a = byId(data.applications, body.applicationId); if (a) a.status = "placed"; }
+  const username = `${s.firstName[0] ?? "x"}.${s.lastName}`.toLowerCase().replace(/[^a-z.]/g, "") + (data.users.length + 1);
+  const temporaryPassword = `K${Math.random().toString(36).slice(2, 8)}!`;
+  const user: User = { id: nextId("u"), username, fullName: fullName(s), role: "student", branchId: s.branchId, personId: s.id, active: true, email: "", lastLoginAt: null };
+  data.users.push(user); data.passwords[user.id] = temporaryPassword;
+  audit(ctx, "student.register", "student", s.id, `${fullName(s)} (${s.code}); kurslar: ${created.length}${firstPayment ? `; to'lov ${money(firstPayment.amount)}` : ""}`);
+  if (firstPayment) audit(ctx, "payment.create", "payment", firstPayment.id, `${s.code} ${money(firstPayment.amount)}`);
+  persist();
+  return { student: s, enrollments: created, payment: firstPayment, account: summaryOf(accountOf(data, s.id, todayIso())), login: { username, temporaryPassword } };
+}
+
+/** Validates and builds (does not save) one enrollment with its billing configuration. */
+function buildEnrollment(ctx: Ctx, student: Student, item: EnrollmentInput, transferredFrom: string | null = null): Enrollment {
+  const data = getDb();
+  const group = byId(data.groups, item.groupId) ?? fail(404, "Guruh topilmadi");
+  if (group!.status !== "active") fail(422, "Guruh yopilgan");
+  if (!inBranch(branchScope(ctx), group!.branchId)) fail(403, "Boshqa filial guruhi");
+  if (data.enrollments.some((e) => e.studentId === student.id && e.groupId === item.groupId && (e.status === "active" || e.status === "frozen"))) fail(409, "O'quvchi bu guruhda allaqachon bor");
+  if (data.enrollments.filter((e) => e.groupId === item.groupId && e.status === "active").length >= group!.capacity) fail(409, `${group!.name}: bo'sh o'rin yo'q`);
+  const startDate = item.startDate || todayIso();
+  if (!DATE.test(startDate)) fail(422, "Boshlanish sanasi noto'g'ri");
+  assertOpen(startDate);
+  const course = byId(data.courses, group!.courseId)!;
+  const fee = item.monthlyFee === undefined || item.monthlyFee === null ? course.monthlyFee ?? 0 : Number(item.monthlyFee);
+  if (!Number.isInteger(fee) || fee < 0) fail(422, "Oylik to'lov butun son bo'lishi kerak.");
+  const mode = item.mode ?? data.billing.defaultMode;
+  if (mode !== "enrollment" && mode !== "calendar") fail(422, "To'lov tartibi noto'g'ri");
+  const discount = discountOf(item.discount, fee);
+  return {
+    id: nextId("e"), studentId: student.id, groupId: group!.id, courseId: group!.courseId, branchId: group!.branchId, status: "active", startDate, endDate: null,
+    history: [{ at: new Date().toISOString(), action: "enrolled", by: ctx.user.fullName, note: group!.name }], freezes: [], transferredFrom,
+    billing: { mode, versions: [{ from: startDate, monthlyFee: fee, discount, setBy: ctx.user.fullName, reason: fee !== course.monthlyFee ? "Maxsus narx" : "Kurs narxi" }] },
+  };
+}
+
+function enrollmentsRoute(ctx: Ctx, method: string, id: string | undefined, sub: string | undefined, query: any, body: any) {
+  const data = getDb();
+  if (method === "GET") {
+    need(ctx, "students.read", "academic.read");
+    const scope = branchScope(ctx, query.branchId);
+    return data.enrollments.filter((e) => (!query.studentId || e.studentId === query.studentId) && (!query.groupId || e.groupId === query.groupId) && (!query.status || e.status === query.status) && inBranch(scope, e.branchId))
+      .map((e) => { const s = byId(data.students, e.studentId); return { ...e, studentName: s ? fullName(s) : "—", groupName: byId(data.groups, e.groupId)?.name ?? "—", courseName: byId(data.courses, e.courseId)?.name ?? "—" }; })
+      .sort((a, b) => (b.history.at(-1)?.at ?? "").localeCompare(a.history.at(-1)?.at ?? ""));
+  }
+  if (sub === "billing") return changeBilling(ctx, id!, body);
+  need(ctx, "enrollments.write");
+  if (!id) {
+    required(body, { studentId: "O'quvchi", groupId: "Guruh" });
+    const s = byId(data.students, body.studentId) ?? fail(404, "O'quvchi topilmadi");
+    const e = buildEnrollment(ctx, s!, { groupId: body.groupId, startDate: body.startDate, monthlyFee: body.monthlyFee, discount: body.discount, mode: body.mode });
+    data.enrollments.push(e);
+    audit(ctx, "enrollment.create", "enrollment", e.id, `${fullName(s!)} → ${byId(data.groups, body.groupId)?.name}`); persist(); return e;
+  }
+  const e = byId(data.enrollments, id) ?? fail(404, "Yozilish topilmadi");
+  if (!inBranch(branchScope(ctx), e!.branchId)) fail(403, "Boshqa filial");
+  if (sub === "transfer") {
+    if (e!.status === "terminated" || e!.status === "completed") fail(422, "Tugagan yozilishni ko'chirib bo'lmaydi");
+    const target = byId(data.groups, body?.groupId) ?? fail(404, "Guruh topilmadi");
+    if (target!.id === e!.groupId) fail(422, "O'quvchi allaqachon shu guruhda");
+    if (data.enrollments.filter((x) => x.groupId === target!.id && x.status === "active").length >= target!.capacity) fail(409, `${target!.name}: bo'sh o'rin yo'q`);
+    const date = body?.date || todayIso();
+    const from = byId(data.groups, e!.groupId)?.name;
+    if (target!.courseId === e!.courseId) {
+      e!.groupId = target!.id; e!.branchId = target!.branchId;
+      e!.history.push({ at: new Date().toISOString(), action: "transferred", by: ctx.user.fullName, note: `${from} → ${target!.name} (${date})` });
+      audit(ctx, "enrollment.transfer", "enrollment", e!.id, `${from} → ${target!.name}`); persist(); return e;
+    }
+    // Another course: the old enrollment ends the day before, a new one (with the new course's price) starts on `date`.
+    if (!DATE.test(date) || date <= e!.startDate) fail(422, "Ko'chirish sanasi yozilish boshlanganidan keyin bo'lsin.");
+    assertOpen(date);
+    const s = byId(data.students, e!.studentId)!;
+    const old = e!.billing ? currentVersion(e!.billing, date) : undefined;
+    const next = buildEnrollment(ctx, s, { groupId: target!.id, startDate: date, monthlyFee: body?.monthlyFee, discount: body?.discount ?? old?.discount, mode: e!.billing?.mode }, e!.id);
+    e!.status = "terminated"; e!.endDate = addDaysIso(date, -1);
+    e!.history.push({ at: new Date().toISOString(), action: "transferred", by: ctx.user.fullName, note: `Boshqa kursga: ${target!.name} (${date})` });
+    data.enrollments.push(next);
+    audit(ctx, "enrollment.course-transfer", "enrollment", e!.id, `${from} → ${target!.name}; yangi yozilish ${next.id}`); persist(); return next;
+  }
+  if (sub === "status") {
+    const status = body?.status as Enrollment["status"];
+    const allowed: Record<string, Enrollment["status"][]> = { active: ["frozen", "terminated"], frozen: ["active", "terminated"], terminated: [], completed: [] };
+    if (!allowed[e!.status].includes(status)) fail(422, "Bu holatga o'tkazib bo'lmaydi");
+    if (status !== "active" && !String(body?.reason ?? "").trim()) fail(422, "Sababini yozing");
+    if (status === "active" && data.enrollments.filter((x) => x.groupId === e!.groupId && x.status === "active").length >= (byId(data.groups, e!.groupId)?.capacity ?? 0)) fail(409, "Guruhda bo'sh o'rin yo'q");
+    const today = todayIso();
+    if (status === "frozen") e!.freezes = [...(e!.freezes ?? []), { from: today, to: null, reason: body.reason }];
+    if (e!.status === "frozen") { const open = (e!.freezes ?? []).find((f) => f.to === null); if (open) open.to = today; }
+    e!.status = status;
+    if (status === "terminated") e!.endDate = today;
+    e!.history.push({ at: new Date().toISOString(), action: status === "active" ? "resumed" : status === "frozen" ? "frozen" : "terminated", by: ctx.user.fullName, note: body?.reason ?? "" });
+    audit(ctx, `enrollment.${status}`, "enrollment", e!.id, body?.reason ?? ""); persist(); return e;
+  }
+  return fail(404, "Noma'lum amal");
+}
+
+/** New fee/discount version for an enrollment from a given date. Earlier months keep their price. */
+function changeBilling(ctx: Ctx, id: string, body: any) {
+  need(ctx, "payments.correct");
+  const data = getDb();
+  const e = byId(data.enrollments, id) ?? fail(404, "Yozilish topilmadi");
+  if (!inBranch(branchScope(ctx), e!.branchId)) fail(403, "Boshqa filial");
+  if (!e!.billing) fail(422, "Bu yozilishda to'lov sozlamasi yo'q");
+  const from = body?.from || todayIso();
+  if (!DATE.test(from) || from < e!.startDate) fail(422, "Sana yozilish boshlanganidan oldin bo'lmasin.");
+  assertOpen(from);
+  if (!String(body?.reason ?? "").trim()) fail(422, "O'zgartirish sababini yozing.");
+  const fee = body?.monthlyFee === undefined ? currentVersion(e!.billing!, from).monthlyFee : Number(body.monthlyFee);
+  if (!Number.isInteger(fee) || fee < 0) fail(422, "Oylik to'lov butun son bo'lishi kerak.");
+  const discount = discountOf(body?.discount, fee);
+  e!.billing!.versions = [...e!.billing!.versions.filter((v) => v.from !== from), { from, monthlyFee: fee, discount, setBy: ctx.user.fullName, reason: String(body.reason).trim() }].sort((a, b) => a.from.localeCompare(b.from));
+  e!.history.push({ at: new Date().toISOString(), action: "billing", by: ctx.user.fullName, note: `${from} dan: ${money(fee)}${discount.kind !== "none" ? `, chegirma ${discount.kind === "percent" ? `${discount.value}%` : money(discount.value)}` : ""} — ${body.reason}` });
+  audit(ctx, "enrollment.billing", "enrollment", e!.id, `${from}: ${money(fee)}; ${discount.kind} ${discount.value}; ${body.reason}`); persist();
+  return e;
+}
+
+function applications(ctx: Ctx, method: string, id: string | undefined, sub: string | undefined, query: any, body: any) {
+  const data = getDb();
+  const scope = branchScope(ctx, query?.branchId);
+  if (method === "GET") { need(ctx, "students.read"); return data.applications.filter((a) => inBranch(scope, a.branchId) && (query.status ? a.status === query.status : a.status === "new")).sort((a, b) => a.createdAt.localeCompare(b.createdAt)); }
+  need(ctx, "enrollments.write");
+  if (!id) { required(body, { fullName: "F.I.Sh.", phone: "Telefon", courseId: "Kurs" }); const a = { id: nextId("a"), fullName: body.fullName, phone: body.phone, courseId: body.courseId, branchId: ctx.user.branchId ?? body.branchId, preferredTime: body.preferredTime ?? "", source: body.source ?? "", createdAt: new Date().toISOString(), status: "new" as const }; data.applications.push(a); audit(ctx, "application.create", "application", a.id, a.fullName); persist(); return a; }
+  const a = byId(data.applications, id) ?? fail(404, "Ariza topilmadi");
+  if (sub === "reject") { a!.status = "rejected"; audit(ctx, "application.reject", "application", a!.id, a!.fullName); persist(); return a; }
+  return fail(404, "Noma'lum amal");
+}
+
+function groupsRoute(ctx: Ctx, method: string, id: string | undefined, sub: string | undefined, query: any, body: any) {
+  const data = getDb();
+  if (method === "POST" && id === "check") { need(ctx, "groups.write"); return checkGroup(body); }
+  if (method === "GET" && !id) {
+    const q = String(query.q ?? "").toLowerCase();
+    return visibleGroups(ctx, query.branchId).filter((g) => (query.status ? g.status === query.status : g.status === "active") && (!query.courseId || g.courseId === query.courseId) && (!query.teacherId || g.teacherId === query.teacherId) && (!q || g.name.toLowerCase().includes(q)))
+      .map(groupRow).sort((a, b) => a.name.localeCompare(b.name));
+  }
+  if (method === "GET") {
+    const g = visibleGroups(ctx).find((x) => x.id === id) ?? fail(403, "Bu guruhga ruxsat yo'q");
+    if (isRole(ctx, "student")) fail(403, "Bu guruhga ruxsat yo'q");
+    if (sub === "journal") {
+      const lessons = data.lessons.filter((l) => l.groupId === g!.id && l.status !== "cancelled" && l.date <= todayIso()).sort((a, b) => a.date.localeCompare(b.date));
+      const sIds = [...new Set(data.enrollments.filter((e) => e.groupId === g!.id).map((e) => e.studentId))];
+      const cells: Record<string, AttendanceRecord> = {};
+      lessons.forEach((l) => (data.attendance[l.id] ?? []).forEach((r) => { cells[`${l.id}:${r.studentId}`] = r; }));
+      return { lessons, students: sIds.map((sid) => ({ id: sid, name: fullName(byId(data.students, sid)!) })).sort((a, b) => a.name.localeCompare(b.name)), cells };
+    }
+    const money = can(ctx, "finance.read");
+    const roster = data.enrollments.filter((e) => e.groupId === g!.id && e.status !== "terminated" && e.status !== "completed").map((e) => ({ ...studentRow(byId(data.students, e.studentId)!, money), enrollmentId: e.id, enrollmentStatus: e.status }));
+    return { ...groupRow(g!), roster: roster.sort((a, b) => fullName(a).localeCompare(fullName(b))) };
+  }
+  need(ctx, "groups.write");
+  if (method === "POST" && !id) {
+    required(body, { name: "Nomi", courseId: "Kurs", teacherId: "Ustoz", roomId: "Xona", startTime: "Boshlanish vaqti", startDate: "Boshlanish sanasi" });
+    if (!Array.isArray(body.days) || !body.days.length) fail(422, "Dars kunlarini tanlang");
+    if (!TIME.test(body.startTime) || !DATE.test(body.startDate)) fail(422, "Vaqt yoki sana formati noto'g'ri");
+    const branchId = (BRANCH_PINNED.includes(ctx.user.role) ? ctx.user.branchId : body.branchId ?? byId(data.rooms, body.roomId)?.branchId) ?? fail(422, "Filialni tanlang");
+    const duration = Number(body.durationMinutes) || data.settings.defaultLessonMinutes;
+    assertWorkingTime(branchId as string, null, body.startTime, addMinutes(body.startTime, duration));
+    const closed = (body.days as number[]).filter((d) => !byId(data.branches, branchId as string)!.workingHours.days.includes(d));
+    if (closed.length) fail(422, "Tanlangan kunlarning ba'zisida filial ishlamaydi.");
+    const conflicts = checkGroup(body);
+    if (conflicts.length && !body.ignoreConflicts) fail(409, `Jadval to'qnashuvi: ${conflicts[0].label}`);
+    const g: Group = { id: nextId("g"), name: body.name, courseId: body.courseId, branchId: branchId as string, teacherId: body.teacherId, roomId: body.roomId, capacity: Number(body.capacity) || 12,
+      days: body.days, startTime: body.startTime, durationMinutes: duration, startDate: body.startDate, endDate: null, status: "active" };
+    data.groups.push(g);
+    const lessons = generateLessons(g, g.startDate);
+    data.lessons.push(...lessons);
+    audit(ctx, "group.create", "group", g.id, `${g.name}; ${lessons.length} dars`); persist();
+    return { group: g, lessonsCreated: lessons.length };
+  }
+  const g = byId(data.groups, id ?? "") ?? fail(404, "Guruh topilmadi");
+  if (!inBranch(branchScope(ctx), g!.branchId)) fail(403, "Boshqa filial guruhi");
+  if (sub === "close") {
+    g!.status = "closed"; g!.endDate = todayIso();
+    data.lessons.filter((l) => l.groupId === g!.id && l.date > todayIso() && l.status === "scheduled").forEach((l) => { l.status = "cancelled"; l.cancelReason = "Guruh yopildi"; });
+    data.enrollments.filter((e) => e.groupId === g!.id && (e.status === "active" || e.status === "frozen")).forEach((e) => { e.status = "completed"; e.endDate = todayIso(); e.history.push({ at: new Date().toISOString(), action: "completed", by: ctx.user.fullName, note: "Guruh yopildi" }); });
+    audit(ctx, "group.close", "group", g!.id, g!.name); persist(); return g;
+  }
+  const before = { teacherId: g!.teacherId, roomId: g!.roomId };
+  Object.assign(g, pick(body, ["name", "teacherId", "roomId", "capacity"]));
+  if (before.teacherId !== g!.teacherId || before.roomId !== g!.roomId) data.lessons.filter((l) => l.groupId === g!.id && l.date >= todayIso() && l.status === "scheduled").forEach((l) => { l.teacherId = g!.teacherId; l.roomId = g!.roomId; });
+  audit(ctx, "group.update", "group", g!.id, g!.name); persist(); return g;
+}
+function checkGroup(body: any): Conflict[] {
+  if (!body?.teacherId || !body?.roomId || !body?.startTime || !Array.isArray(body?.days)) return [];
+  const temp: Group = { id: body.excludeGroupId ?? "__new__", name: "", courseId: "", branchId: "", teacherId: body.teacherId, roomId: body.roomId, capacity: 0, days: body.days, startTime: body.startTime, durationMinutes: Number(body.durationMinutes) || 90, startDate: body.startDate || todayIso(), endDate: null, status: "active" };
+  const seen = new Set<string>(); const out: Conflict[] = [];
+  generateLessons(temp, temp.startDate, 4).forEach((l) => conflictsFor({ ...l, id: undefined }).forEach((c) => {
+    const other = byId(getDb().lessons, c.lessonId);
+    if (other?.groupId === body.excludeGroupId) return;
+    const key = `${c.kind}:${other?.groupId}`; if (!seen.has(key)) { seen.add(key); out.push(c); }
+  }));
+  return out;
+}
+
+function lessonsRoute(ctx: Ctx, method: string, id: string | undefined, sub: string | undefined, query: any, body: any) {
+  const data = getDb();
+  if (method === "POST" && id === "check") {
+    need(ctx, "lessons.write");
+    const base = body?.lessonId ? byId(data.lessons, body.lessonId) : undefined;
+    const group = byId(data.groups, body?.groupId ?? base?.groupId ?? "");
+    const cand = { id: body?.lessonId, groupId: group?.id ?? "", date: body?.date ?? base?.date, start: body?.start ?? base?.start, end: body?.end ?? base?.end, teacherId: body?.teacherId ?? base?.teacherId ?? group?.teacherId, roomId: body?.roomId ?? base?.roomId ?? group?.roomId };
+    return cand.date && cand.start && cand.end ? conflictsFor(cand as never) : [];
+  }
+  if (method === "GET" && !id) {
+    const groupIds = new Set(visibleGroups(ctx, query.branchId).map((g) => g.id));
+    return data.lessons.filter((l) => groupIds.has(l.groupId) && (!query.from || l.date >= query.from) && (!query.to || l.date <= query.to) && (!query.groupId || l.groupId === query.groupId) && (!query.teacherId || l.teacherId === query.teacherId) && (!query.status || l.status === query.status))
+      .map(lessonRow).sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
+  }
+  const lesson = byId(data.lessons, id ?? "") ?? fail(404, "Dars topilmadi");
+  const visible = visibleGroups(ctx).some((g) => g.id === lesson!.groupId);
+  if (!visible) fail(403, "Bu darsga ruxsat yo'q");
+  const own = isRole(ctx, "teacher") && lesson!.teacherId === ctx.user.personId;
+
+  if (sub === "sheet") {
+    const editableWindow = lesson!.date <= todayIso() && lesson!.date >= isoDate(addDays(new Date(), -data.settings.attendanceEditDays)) && lesson!.status !== "cancelled";
+    const editable = can(ctx, "attendance.write") && editableWindow && (!isRole(ctx, "teacher") || own) && !isRole(ctx, "student");
+    if (isRole(ctx, "student")) fail(403, "Ruxsat yo'q");
+    if (method === "GET") return sheet(lesson!, editable);
+    if (!editable) fail(403, lesson!.date > todayIso() ? "Dars hali bo'lmagan" : "Davomatni tahrirlash muddati o'tgan yoki ruxsat yo'q");
+    const prev = new Map((data.attendance[lesson!.id] ?? []).map((r) => [r.studentId, r]));
+    const allowGrades = can(ctx, "grades.write") && own;
+    data.attendance[lesson!.id] = (body?.records ?? []).map((r: AttendanceRecord) => {
+      const grade = allowGrades ? r.grade : prev.get(r.studentId)?.grade ?? null;
+      if (grade !== null && (grade < 1 || grade > data.settings.gradeScale)) fail(422, `Baho 1 dan ${data.settings.gradeScale} gacha bo'lishi kerak`);
+      return { studentId: r.studentId, mark: r.mark, grade: r.mark === "absent" ? null : grade, note: r.note ?? "" };
+    });
+    if (can(ctx, "lessons.content")) { lesson!.topic = body?.topic ?? lesson!.topic; lesson!.homework = body?.homework ?? lesson!.homework; }
+    lesson!.attendanceTaken = true; lesson!.status = "done";
+    audit(ctx, "attendance.save", "lesson", lesson!.id, `${lessonRow(lesson!).groupName} ${lesson!.date}`); persist();
+    return sheet(lesson!, editable);
+  }
+  if (method === "PATCH") {
+    const scheduleFields = ["date", "start", "end", "roomId", "teacherId"].filter((k) => body?.[k] !== undefined && body[k] !== (lesson as any)[k]);
+    if (scheduleFields.length) {
+      need(ctx, "lessons.write");
+      if (!inBranch(branchScope(ctx), lesson!.branchId)) fail(403, "Boshqa filial");
+      const next = { ...lesson!, ...pick(body, ["date", "start", "end", "roomId", "teacherId"]) };
+      if (!DATE.test(next.date) || !TIME.test(next.start) || !TIME.test(next.end) || next.start >= next.end) fail(422, "Sana yoki vaqt noto'g'ri");
+      assertWorkingTime(lesson!.branchId, next.date, next.start, next.end);
+      const conflicts = conflictsFor(next);
+      if (conflicts.length && !body.ignoreConflicts) fail(409, `Jadval to'qnashuvi: ${conflicts[0].label}`);
+      Object.assign(lesson!, pick(next, ["date", "start", "end", "roomId", "teacherId"]));
+      audit(ctx, "lesson.reschedule", "lesson", lesson!.id, `${lesson!.date} ${lesson!.start}`);
+    }
+    if (body?.topic !== undefined || body?.homework !== undefined) {
+      if (!(can(ctx, "lessons.write") || (own && can(ctx, "lessons.content")))) fail(403, "Mavzuni o'zgartirish huquqi yo'q");
+      if (body.topic !== undefined) lesson!.topic = body.topic;
+      if (body.homework !== undefined) lesson!.homework = body.homework;
+    }
+    persist(); return lesson;
+  }
+  need(ctx, "lessons.write");
+  if (sub === "cancel") { if (!String(body?.reason ?? "").trim()) fail(422, "Bekor qilish sababini yozing"); lesson!.status = "cancelled"; lesson!.cancelReason = body.reason; audit(ctx, "lesson.cancel", "lesson", lesson!.id, body.reason); persist(); return lesson; }
+  if (sub === "restore") { const c = conflictsFor(lesson!); if (c.length) fail(409, `Qayta tiklab bo'lmaydi: ${c[0].label}`); const h = holidayOn(lesson!.date, lesson!.branchId); if (h) fail(422, `Bu kun bayram: ${h.name}`); lesson!.status = lesson!.attendanceTaken ? "done" : "scheduled"; lesson!.cancelReason = ""; audit(ctx, "lesson.restore", "lesson", lesson!.id, ""); persist(); return lesson; }
+  return fail(404, "Noma'lum amal");
+}
+function createLesson(ctx: Ctx, body: any) {
+  const data = getDb();
+  required(body, { groupId: "Guruh", date: "Sana", start: "Boshlanish", end: "Tugash" });
+  const g = byId(data.groups, body.groupId) ?? fail(404, "Guruh topilmadi");
+  if (!inBranch(branchScope(ctx), g!.branchId)) fail(403, "Boshqa filial");
+  const l: Lesson = { id: nextId("l"), groupId: g!.id, courseId: g!.courseId, branchId: g!.branchId, teacherId: body.teacherId || g!.teacherId, roomId: body.roomId || g!.roomId, date: body.date, start: body.start, end: body.end, topic: body.topic ?? "", homework: "", status: "scheduled", cancelReason: "", attendanceTaken: false };
+  if (!DATE.test(l.date) || !TIME.test(l.start) || !TIME.test(l.end) || l.start >= l.end) fail(422, "Sana yoki vaqt noto'g'ri");
+  assertWorkingTime(g!.branchId, l.date, l.start, l.end);
+  const conflicts = conflictsFor(l);
+  if (conflicts.length && !body.ignoreConflicts) fail(409, `Jadval to'qnashuvi: ${conflicts[0].label}`);
+  data.lessons.push(l); audit(ctx, "lesson.create", "lesson", l.id, `${g!.name} ${l.date} ${l.start}`); persist(); return l;
+}
+function sheet(lesson: Lesson, editable: boolean) {
+  const data = getDb();
+  const ids = data.enrollments.filter((e) => e.groupId === lesson.groupId && e.startDate <= lesson.date && (e.status === "active" || (e.endDate ?? "9999") >= lesson.date) && e.status !== "frozen").map((e) => e.studentId);
+  const recs = new Map((data.attendance[lesson.id] ?? []).map((r) => [r.studentId, r]));
+  const students = [...new Set([...ids, ...recs.keys()])].map((sid) => byId(data.students, sid)!).filter(Boolean).map((s) => ({ id: s.id, firstName: s.firstName, lastName: s.lastName, middleName: s.middleName })).sort((a, b) => fullName(a).localeCompare(fullName(b)));
+  return { lesson: lessonRow(lesson), students, records: students.map((s) => recs.get(s.id) ?? { studentId: s.id, mark: "present" as const, grade: null, note: "" }), editable };
+}
+
+// ---- money ---------------------------------------------------------------------------------------
+function paymentRow(p: Payment): PaymentRow {
+  const data = getDb();
+  const s = byId(data.students, p.studentId);
+  const e = p.enrollmentId ? byId(data.enrollments, p.enrollmentId) : undefined;
+  return { ...p, studentName: s ? fullName(s) : "—", studentCode: s?.code ?? "—", methodName: byId(data.paymentMethods, p.methodId)?.name ?? "—", branchName: byId(data.branches, p.branchId)?.name ?? "—", courseName: e ? byId(data.courses, e.courseId)?.name ?? "—" : "Eng eski qarzdan" };
+}
+function studentAccountView(studentId: string): StudentAccount {
+  const data = getDb();
+  const acc = accountOf(data, studentId, todayIso());
+  const rows = data.payments.filter((p) => p.studentId === studentId).sort((a, b) => (b.date + b.createdAt).localeCompare(a.date + a.createdAt)).map(paymentRow);
+  return {
+    ...acc, studentId, payments: rows, adjustments: data.adjustments.filter((a) => a.studentId === studentId),
+    obligations: acc.obligations.sort((a, b) => b.periodStart.localeCompare(a.periodStart) || a.enrollmentId.localeCompare(b.enrollmentId)),
+    enrollments: data.enrollments.filter((e) => e.studentId === studentId && e.billing).map((e) => {
+      const v = currentVersion(e.billing!, todayIso() < e.startDate ? e.startDate : todayIso());
+      return { id: e.id, courseName: byId(data.courses, e.courseId)?.name ?? "—", groupName: byId(data.groups, e.groupId)?.name ?? "—", status: e.status, startDate: e.startDate, billing: e.billing!, currentFee: v.monthlyFee, currentDiscount: v.discount };
+    }),
+    refundable: acc.credit,
+  };
+}
+/** Validates and builds (does not save) a payment or refund. */
+function buildPayment(ctx: Ctx, s: Student, input: { kind: "payment" | "refund"; amount: unknown; methodId: string; date: string; reference?: string; note?: string; enrollmentId: string | null; correctionOf?: string }, pendingEnrollments: Enrollment[] = []): Payment {
+  const data = getDb();
+  const amount = amountOf(input.amount);
+  const m = byId(data.paymentMethods, input.methodId ?? "");
+  if (!m || !m.active) fail(422, "To'lov usulini tanlang.");
+  if (m!.needsReference && !String(input.reference ?? "").trim()) fail(422, `${m!.name}: chek yoki tranzaksiya raqamini kiriting.`);
+  const date = input.date || todayIso();
+  if (!DATE.test(date)) fail(422, "Sana noto'g'ri");
+  if (date > todayIso()) fail(422, "Kelgusi sana bilan to'lov kiritib bo'lmaydi.");
+  assertOpen(date);
+  if (input.enrollmentId && !data.enrollments.concat(pendingEnrollments).some((e) => e.id === input.enrollmentId && e.studentId === s.id)) fail(422, "Bu kurs o'quvchiga tegishli emas.");
+  if (input.kind === "refund") {
+    const refundable = accountOf(data, s.id, todayIso()).credit;
+    if (amount > refundable) fail(422, `Qaytarish mumkin bo'lgan summa: ${money(refundable)}. Avval majburiyatni tuzating.`);
+    if (!String(input.note ?? "").trim()) fail(422, "Qaytarish sababini yozing.");
+  }
+  const year = date.slice(0, 4);
+  data.receipts[year] = (data.receipts[year] ?? 0) + 1;
+  const seq = data.payments.reduce((max, p) => Math.max(max, Number(p.id.slice(3)) || 0), 0) + 1;
+  return {
+    id: `TX-${String(seq).padStart(6, "0")}`, receiptNo: `KV-${year}-${String(data.receipts[year]).padStart(6, "0")}`, kind: input.kind, studentId: s.id, branchId: s.branchId,
+    enrollmentId: input.enrollmentId, amount, date, methodId: m!.id, reference: String(input.reference ?? "").trim(), note: String(input.note ?? "").trim(), createdAt: new Date().toISOString(),
+    createdBy: ctx.user.id, createdByName: ctx.user.fullName, status: "active", voidReason: "", voidedAt: null, voidedByName: "", correctionOf: input.correctionOf ?? null, correctedBy: null,
+  };
+}
+function paymentsRoute(ctx: Ctx, method: string, id: string | undefined, sub: string | undefined, query: any, body: any) {
+  const data = getDb();
+  need(ctx, "finance.read");
+  const scope = branchScope(ctx, query?.branchId);
+  if (method === "GET" && !id) {
+    const q = String(query.q ?? "").toLowerCase().trim();
+    const rows = data.payments.filter((p) => inBranch(scope, p.branchId) && (!query.from || p.date >= query.from) && (!query.to || p.date <= query.to) && (!query.methodId || p.methodId === query.methodId)
+      && (!query.kind || p.kind === query.kind) && (query.status ? p.status === query.status : true) && (!query.studentId || p.studentId === query.studentId))
+      .map(paymentRow).filter((r) => !q || `${r.studentName} ${r.studentCode} ${r.receiptNo} ${r.id} ${r.reference}`.toLowerCase().includes(q))
+      .sort((a, b) => (b.date + b.createdAt).localeCompare(a.date + a.createdAt));
+    const live = rows.filter((r) => r.status === "active");
+    return { ...paged(rows, query), sum: live.reduce((t, r) => t + signed(r), 0), count: live.length };
+  }
+  if (method === "GET") {
+    const p = byId(data.payments, id ?? "") ?? fail(404, "To'lov topilmadi");
+    if (!inBranch(scope, p!.branchId)) fail(403, "Boshqa filial");
+    return paymentRow(p!);
+  }
+  if (method === "POST" && !id) {
+    const kind = body?.kind === "refund" ? "refund" : "payment";
+    need(ctx, kind === "refund" ? "payments.correct" : "payments.write");
+    const s = byId(data.students, body?.studentId ?? "") ?? fail(404, "O'quvchi topilmadi");
+    if (!inBranch(branchScope(ctx), s!.branchId)) fail(403, "Boshqa filial o'quvchisi");
+    // Idempotency: a repeated request (double click, network retry) returns the first payment instead of creating another.
+    const repeat = body?.requestId ? data.payments.find((x) => x.requestId === body.requestId) : undefined;
+    if (repeat) return { payment: paymentRow(repeat), account: summaryOf(accountOf(data, s!.id, todayIso())), repeated: true };
+    const p = buildPayment(ctx, s!, { kind, amount: body?.amount, methodId: body?.methodId, date: body?.date, reference: body?.reference, note: body?.note, enrollmentId: body?.enrollmentId || null });
+    if (body?.requestId) p.requestId = String(body.requestId);
+    data.payments.push(p);
+    audit(ctx, kind === "refund" ? "payment.refund" : "payment.create", "payment", p.id, `${s!.code} ${fullName(s!)}: ${money(p.amount)} (${byId(data.paymentMethods, p.methodId)?.name})`); persist();
+    return { payment: paymentRow(p), account: summaryOf(accountOf(data, s!.id, todayIso())) };
+  }
+  const p = byId(data.payments, id ?? "") ?? fail(404, "To'lov topilmadi");
+  if (!inBranch(branchScope(ctx), p!.branchId)) fail(403, "Boshqa filial");
+  need(ctx, "payments.correct");
+  if (p!.status !== "active") fail(422, "Bu to'lov allaqachon bekor qilingan.");
+  const reason = String(body?.reason ?? "").trim();
+  if (!reason) fail(422, "Sababini yozing.");
+  assertOpen(p!.date);
+  if (sub === "void") {
+    Object.assign(p!, { status: "voided", voidReason: reason, voidedAt: new Date().toISOString(), voidedByName: ctx.user.fullName });
+    audit(ctx, "payment.void", "payment", p!.id, `${p!.receiptNo} ${money(p!.amount)}: ${reason}`); persist();
+    return paymentRow(p!);
+  }
+  if (sub === "correct") {
+    const s = byId(data.students, p!.studentId)!;
+    Object.assign(p!, { status: "voided", voidReason: reason, voidedAt: new Date().toISOString(), voidedByName: ctx.user.fullName });
+    try {
+      const fixed = buildPayment(ctx, s, { kind: p!.kind, amount: body?.amount ?? p!.amount, methodId: body?.methodId ?? p!.methodId, date: body?.date ?? p!.date, reference: body?.reference ?? p!.reference, note: body?.note ?? p!.note, enrollmentId: body?.enrollmentId === undefined ? p!.enrollmentId : body.enrollmentId || null, correctionOf: p!.id });
+      p!.correctedBy = fixed.id;
+      data.payments.push(fixed);
+      audit(ctx, "payment.correct", "payment", p!.id, `${p!.receiptNo} → ${fixed.receiptNo}: ${reason}`); persist();
+      return paymentRow(fixed);
+    } catch (e) {
+      Object.assign(p!, { status: "active", voidReason: "", voidedAt: null, voidedByName: "" }); // all-or-nothing
+      invalidateLedger();
+      throw e;
+    }
+  }
+  return fail(404, "Noma'lum amal");
+}
+function createAdjustment(ctx: Ctx, body: any) {
+  need(ctx, "payments.correct");
+  const data = getDb();
+  const s = byId(data.students, body?.studentId ?? "") ?? fail(404, "O'quvchi topilmadi");
+  if (!inBranch(branchScope(ctx), s!.branchId)) fail(403, "Boshqa filial o'quvchisi");
+  const ob = accountOf(data, s!.id, todayIso()).obligations.find((o) => o.id === body?.obligationId) ?? fail(404, "Majburiyat topilmadi");
+  if (ob!.periodStart > todayIso() || ob!.status === "frozen") fail(422, "Faqat boshlangan oy majburiyatini tuzatish mumkin.");
+  const amount = amountOf(body?.amount);
+  if (amount > ob!.amount) fail(422, `Tuzatish summasi ${money(ob!.amount)} dan oshmasin.`);
+  const reason = String(body?.reason ?? "").trim();
+  if (!reason) fail(422, "Sababini yozing.");
+  const a = { id: `ADJ-${String(data.adjustments.length + 1).padStart(6, "0")}`, obligationId: ob!.id, enrollmentId: ob!.enrollmentId, studentId: s!.id, branchId: s!.branchId, amount, reason, date: todayIso(), createdAt: new Date().toISOString(), createdByName: ctx.user.fullName };
+  data.adjustments.push(a);
+  audit(ctx, "obligation.adjust", "obligation", ob!.id, `${s!.code}: −${money(amount)}; ${reason}`); persist();
+  return a;
+}
+function debtRows(ctx: Ctx, query: any): DebtRow[] {
+  const data = getDb(); const today = todayIso();
+  const scope = branchScope(ctx, query.branchId);
+  return data.students.filter((s) => inBranch(scope, s.branchId) && s.status === "active").map((s) => {
+    const full = accountOf(data, s.id, today);
+    const acc = summaryOf(full);
+    const groups = data.enrollments.filter((e) => e.studentId === s.id && (e.status === "active" || e.status === "frozen")).map((e) => byId(data.groups, e.groupId)?.name).join(", ");
+    const open = full.obligations.filter((o) => o.balance > 0 && o.status !== "frozen" && (o.periodStart <= today || o.dueDate <= addDaysIso(today, data.billing.dueSoonDays)));
+    const startedOpen = open.filter((o) => o.periodStart <= today);
+    const last = data.payments.filter((p) => p.studentId === s.id && p.status === "active" && p.kind === "payment").sort((a, b) => (b.date + b.createdAt).localeCompare(a.date + a.createdAt))[0];
+    const courseOf = (enrollmentId: string) => { const e = byId(data.enrollments, enrollmentId); return e ? byId(data.courses, e.courseId)?.name ?? "—" : "—"; };
+    return {
+      ...acc, studentId: s.id, studentCode: s.code, studentName: fullName(s), phone: s.phone, guardianPhone: s.guardianPhone, branchId: s.branchId, branchName: byId(data.branches, s.branchId)?.name ?? "—", groups,
+      courses: [...new Set((startedOpen.length ? startedOpen : open).map((o) => courseOf(o.enrollmentId)))].join(", "),
+      oldestDueDate: open.map((o) => o.dueDate).sort()[0] ?? null,
+      lastPaymentDate: last?.date ?? null, lastPaymentAmount: last?.amount ?? 0,
+      partial: startedOpen.some((o) => o.paidAmount > 0),
+      dueToday: open.some((o) => o.dueDate === today && o.status !== "overdue"),
+    };
+  });
+}
+function debts(ctx: Ctx, query: any) {
+  need(ctx, "finance.read");
+  const q = String(query.q ?? "").toLowerCase().trim();
+  const all = debtRows(ctx, query);
+  const today = todayIso(), soon = addDaysIso(today, getDb().billing.dueSoonDays);
+  let rows = all.filter((r) => r.debt > 0 || (query.filter === "due_soon" && r.status === "due_soon"));
+  if (query.filter === "overdue") rows = rows.filter((r) => r.overdue > 0);
+  if (query.filter === "today") rows = all.filter((r) => r.dueToday);
+  if (query.filter === "due_soon") rows = all.filter((r) => r.overdue === 0 && !!r.oldestDueDate && r.oldestDueDate > today && r.oldestDueDate <= soon);
+  if (Number(query.minDays)) rows = rows.filter((r) => r.overdueDays >= Number(query.minDays));
+  if (q) rows = rows.filter((r) => `${r.studentName} ${r.studentCode} ${r.phone} ${r.guardianPhone} ${r.groups}`.toLowerCase().includes(q));
+  const sort = String(query.sort ?? "days");
+  rows.sort((a, b) => sort === "amount" ? b.debt - a.debt : sort === "name" ? a.studentName.localeCompare(b.studentName) : b.overdueDays - a.overdueDays || b.debt - a.debt);
+  return { ...paged(rows, query), totalDebt: rows.reduce((t, r) => t + r.debt, 0), totalOverdue: rows.reduce((t, r) => t + r.overdue, 0) };
+}
+function financeSummary(ctx: Ctx, query: any): FinanceSummary {
+  need(ctx, "finance.read");
+  const data = getDb(); const today = todayIso();
+  const month = typeof query.month === "string" && /^\d{4}-\d{2}$/.test(query.month) ? query.month : monthOf(today);
+  const scope = branchScope(ctx, query.branchId);
+  const txs = data.payments.filter((p) => p.status === "active" && inBranch(scope, p.branchId) && monthOf(p.date) === month);
+  const rows = debtRows(ctx, { branchId: query.branchId });
+  const byMethod = data.paymentMethods.map((m) => { const list = txs.filter((p) => p.methodId === m.id); return { methodId: m.id, name: m.name, amount: list.reduce((t, p) => t + signed(p), 0), count: list.length }; }).filter((m) => m.count);
+  const charged = data.students.filter((s) => inBranch(scope, s.branchId)).reduce((t, s) => t + accountOf(data, s.id, today).obligations.filter((o) => o.month === month && o.periodStart <= today && o.status !== "frozen").reduce((x, o) => x + o.amount, 0), 0);
+  return {
+    month, received: txs.reduce((t, p) => t + signed(p), 0), receivedToday: txs.filter((p) => p.date === today).reduce((t, p) => t + signed(p), 0), charged,
+    totalDebt: rows.reduce((t, r) => t + r.debt, 0), overdueDebt: rows.reduce((t, r) => t + r.overdue, 0), debtors: rows.filter((r) => r.debt > 0).length,
+    overdueDebtors: rows.filter((r) => r.overdue > 0).length, dueSoon: rows.filter((r) => r.status === "due_soon").length, byMethod,
+    byBranch: data.branches.filter((b) => inBranch(scope, b.id)).map((b) => { const br = rows.filter((r) => r.branchId === b.id); return { branchId: b.id, name: b.name, received: txs.filter((p) => p.branchId === b.id).reduce((t, p) => t + signed(p), 0), debt: br.reduce((t, r) => t + r.debt, 0), debtors: br.filter((r) => r.debt > 0).length }; }),
+  };
+}
+function paymentMethods(ctx: Ctx, method: string, id: string | undefined, body: any) {
+  const data = getDb();
+  if (method === "GET") { need(ctx, "finance.read", "paymentMethods.manage"); return data.paymentMethods; }
+  need(ctx, "paymentMethods.manage");
+  if (method === "POST") {
+    required(body, { name: "Nomi" });
+    if (data.paymentMethods.some((m) => m.name.toLowerCase() === String(body.name).trim().toLowerCase())) fail(409, "Bunday to'lov usuli bor.");
+    const m = { id: nextId("pm"), name: String(body.name).trim(), active: true, needsReference: !!body.needsReference };
+    data.paymentMethods.push(m); audit(ctx, "payment-method.create", "payment-method", m.id, m.name); persist(); return m;
+  }
+  const m = byId(data.paymentMethods, id ?? "") ?? fail(404, "Topilmadi");
+  if (body?.active === false && data.paymentMethods.filter((x) => x.active).length === 1) fail(422, "Kamida bitta faol to'lov usuli qolishi kerak.");
+  Object.assign(m, pick(body, ["name", "active", "needsReference"])); audit(ctx, "payment-method.update", "payment-method", m!.id, `${m!.name}${m!.active ? "" : " (o'chirildi)"}`); persist(); return m;
+}
+function saveBilling(ctx: Ctx, body: any): BillingSettings {
+  const data = getDb();
+  const next: BillingSettings = { ...data.billing, ...pick(body, ["defaultMode", "calendarDueDay", "graceDays", "firstCalendarMonth", "freezePolicy", "dueSoonDays", "roundTo"]) };
+  if (!["enrollment", "calendar"].includes(next.defaultMode)) fail(422, "To'lov tartibi noto'g'ri");
+  if (!Number.isInteger(next.calendarDueDay) || next.calendarDueDay < 1 || next.calendarDueDay > 28) fail(422, "To'lov kuni 1 dan 28 gacha bo'lsin.");
+  if (!Number.isInteger(next.graceDays) || next.graceDays < 0 || next.graceDays > 31) fail(422, "Imtiyozli kunlar 0 dan 31 gacha bo'lsin.");
+  if (!Number.isInteger(next.dueSoonDays) || next.dueSoonDays < 0 || next.dueSoonDays > 31) fail(422, "Ogohlantirish kunlari 0 dan 31 gacha bo'lsin.");
+  if (![1, 100, 1000].includes(next.roundTo)) fail(422, "Yaxlitlash 1, 100 yoki 1000 so'm bo'lsin.");
+  if (!["full", "prorated"].includes(next.firstCalendarMonth) || !["skip", "charge"].includes(next.freezePolicy)) fail(422, "Qoida qiymati noto'g'ri.");
+  const changed = Object.keys(next).filter((k) => (next as any)[k] !== (data.billing as any)[k]);
+  data.billing = next;
+  audit(ctx, "billing.update", "billing", "-", changed.map((k) => `${k}=${(next as any)[k]}`).join(", ") || "o'zgarishsiz"); persist();
+  return next;
+}
+
+// ---- accounting reports ----------------------------------------------------------------------------
+const summary = ({ sheets: _s, checks: _c, ...rest }: MonthlyReport): MonthlyReportSummary => rest;
+function accounting(ctx: Ctx, method: string, id: string | undefined, rid: string | undefined, action: string | undefined, query: any, body: any) {
+  const data = getDb();
+  need(ctx, "accounting.export", "accounting.approve");
+  if (id !== "reports") return fail(404, "Noma'lum amal");
+  const scope = BRANCH_PINNED.includes(ctx.user.role) ? ctx.user.branchId : null;
+  if (method === "GET" && !rid) {
+    return data.reports.filter((r) => r.branchId === scope && (!query.month || r.month === query.month)).sort((a, b) => b.month.localeCompare(a.month) || b.version - a.version).map(summary);
+  }
+  if (method === "GET") {
+    const r = byId(data.reports, rid ?? "") ?? fail(404, "Hisobot topilmadi");
+    if (r!.branchId !== scope) fail(403, "Ruxsat yo'q");
+    return r;
+  }
+  if (method === "POST" && !rid) {
+    need(ctx, "accounting.export");
+    const month = String(body?.month ?? "");
+    if (!/^\d{4}-\d{2}$/.test(month)) fail(422, "Oyni tanlang");
+    if (month > monthOf(todayIso())) fail(422, "Kelgusi oy uchun hisobot yaratib bo'lmaydi.");
+    const latest = latestReport(month, scope);
+    if (latest && (latest.status === "approved" || latest.status === "archived")) fail(409, `${monthLabel(month)} hisoboti tasdiqlangan. O'zgartirish uchun "Tuzatish versiyasi"ni oching.`);
+    if (latest && latest.status === "draft") {
+      Object.assign(latest, buildMonthlyReport(data, month, scope), { generatedAt: new Date().toISOString(), generatedByName: ctx.user.fullName, automatic: false });
+      audit(ctx, "report.refresh", "report", latest.id, `${monthLabel(month)} v${latest.version}`); persist();
+      return latest;
+    }
+    const r = createReport(month, scope, ctx.user.fullName, false);
+    audit(ctx, "report.generate", "report", r.id, monthLabel(month)); persist();
+    return r;
+  }
+  const r = byId(data.reports, rid ?? "") ?? fail(404, "Hisobot topilmadi");
+  if (r!.branchId !== scope) fail(403, "Ruxsat yo'q");
+  return reportAction(ctx, r!, action ?? "", body);
+}
+function reportAction(ctx: Ctx, r: MonthlyReport, action: string, body: any) {
+  const data = getDb();
+  need(ctx, "accounting.approve");
+  if (action === "approve") {
+    if (r.status !== "draft") fail(422, "Faqat qoralamani tasdiqlash mumkin.");
+    if (r.month >= monthOf(todayIso())) fail(422, "Oy hali tugamagan — tasdiqlash oy tugagach mumkin.");
+    if (!r.checksOk) fail(422, "Tekshiruvlar o'tmadi. Avval farqlarni tuzating va hisobotni yangilang.");
+    const prev = r.supersedes ? byId(data.reports, r.supersedes) : undefined;
+    if (prev) prev.status = "superseded";
+    Object.assign(r, { status: "approved", approvedAt: new Date().toISOString(), approvedByName: ctx.user.fullName });
+    audit(ctx, "report.approve", "report", r.id, `${monthLabel(r.month)} v${r.version}`); persist(); return r;
+  }
+  if (action === "archive") {
+    if (r.status !== "approved") fail(422, "Faqat tasdiqlangan hisobotni arxivlash mumkin.");
+    Object.assign(r, { status: "archived", archivedAt: new Date().toISOString() });
+    audit(ctx, "report.archive", "report", r.id, `${monthLabel(r.month)} v${r.version}`); persist(); return r;
+  }
+  if (action === "correct") {
+    if (r.status !== "approved" && r.status !== "archived") fail(422, "Tuzatish versiyasi faqat tasdiqlangan hisobotdan ochiladi.");
+    if (latestReport(r.month, r.branchId)?.id !== r.id) fail(409, "Bu oy uchun yangiroq versiya bor.");
+    const reason = String(body?.reason ?? "").trim();
+    if (!reason) fail(422, "Tuzatish sababini yozing.");
+    const next = createReport(r.month, r.branchId, ctx.user.fullName, false, r, reason);
+    audit(ctx, "report.correct", "report", next.id, `${monthLabel(r.month)} v${next.version}: ${reason}`); persist(); return next;
+  }
+  return fail(404, "Noma'lum amal");
+}
+
+// ---- dashboards & reports -------------------------------------------------------------------
+function adminDashboard(ctx: Ctx, query: any): AdminDashboard {
+  need(ctx, "reports.branch", "reports.network");
+  const data = getDb(); const scope = branchScope(ctx, query?.branchId); const today = todayIso(); const now = nowHm();
+  const lessons = data.lessons.filter((l) => inBranch(scope, l.branchId));
+  const todays = lessons.filter((l) => l.date === today && l.status !== "cancelled").sort((a, b) => a.start.localeCompare(b.start));
+  const in3 = isoDate(addDays(new Date(), 3));
+  const upcoming = lessons.filter((l) => l.date > today && l.date <= in3 && l.status === "scheduled").sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start)).slice(0, 12);
+  const since7 = isoDate(addDays(new Date(), -7));
+  const recs = recordsWhere((l) => inBranch(scope, l.branchId) && l.date >= since7);
+  const busyNow = new Set(todays.filter((l) => l.start <= now && now < l.end).map((l) => l.roomId));
+  const freeRoomsNow = data.rooms.filter((r) => inBranch(scope, r.branchId) && r.active && !r.online && !busyNow.has(r.id)).map((r) => {
+    const next = todays.find((l) => l.roomId === r.id && l.start > now);
+    return { id: r.id, name: r.name, freeUntil: next?.start ?? "kun oxirigacha" };
+  });
+  const horizon = isoDate(addDays(new Date(), 14));
+  const window = lessons.filter((l) => l.date >= today && l.date <= horizon && l.status !== "cancelled");
+  const conflicts: AdminDashboard["conflicts"] = []; const seen = new Set<string>();
+  window.forEach((a) => conflictsFor(a).forEach((c) => {
+    const key = [a.id, c.lessonId].sort().join("|"); if (seen.has(key)) { const hit = conflicts.find((x) => [x.a.id, x.b.id].sort().join("|") === key); if (hit && !hit.kinds.includes(c.kind)) hit.kinds.push(c.kind); return; }
+    seen.add(key); conflicts.push({ a: lessonRow(a), b: lessonRow(byId(data.lessons, c.lessonId)!), kinds: [c.kind] });
+  }));
+  const missing = lessons.filter((l) => l.status !== "cancelled" && !l.attendanceTaken && (l.date < today || (l.date === today && l.end <= now)) && l.date >= isoDate(addDays(new Date(), -data.settings.attendanceEditDays)));
+  const activeStudentIds = new Set(data.enrollments.filter((e) => e.status === "active" && inBranch(scope, e.branchId)).map((e) => e.studentId));
+  const result: AdminDashboard = {
+    todayLessons: todays.map(lessonRow), upcomingLessons: upcoming.map(lessonRow),
+    newRegistrations7d: data.students.filter((s) => inBranch(scope, s.branchId) && s.registeredAt >= addDays(new Date(), -7).toISOString()).length,
+    activeStudents: activeStudentIds.size, activeGroups: data.groups.filter((g) => inBranch(scope, g.branchId) && g.status === "active").length,
+    attendanceRate7d: rate(recs), freeRoomsNow, conflicts, missingAttendance: missing.map(lessonRow).sort((a, b) => (b.date + b.start).localeCompare(a.date + a.start)),
+    newApplications: data.applications.filter((a) => inBranch(scope, a.branchId) && a.status === "new").length,
+    newStudents: data.students.filter((s) => inBranch(scope, s.branchId) && s.registeredAt >= addDays(new Date(), -7).toISOString()).sort((a, b) => b.registeredAt.localeCompare(a.registeredAt)).slice(0, 8)
+      .map((s) => ({ id: s.id, name: fullName(s), code: s.code, registeredAt: s.registeredAt, groups: data.enrollments.filter((e) => e.studentId === s.id && e.status === "active").map((e) => byId(data.groups, e.groupId)?.name).join(", ") })),
+    atRisk: (() => {
+      const since30 = isoDate(addDays(new Date(), -30));
+      return data.enrollments.filter((e) => e.status === "active" && inBranch(scope, e.branchId)).map((e) => {
+        const r = rate(recordsWhere((l, x) => l.groupId === e.groupId && x.studentId === e.studentId && l.date >= since30));
+        const s = byId(data.students, e.studentId)!;
+        return { studentId: s.id, name: fullName(s), groupName: byId(data.groups, e.groupId)?.name ?? "—", attendanceRate: r ?? 100 };
+      }).filter((x) => x.attendanceRate < 75).sort((a, b) => a.attendanceRate - b.attendanceRate).slice(0, 6);
+    })(),
+  };
+  if (can(ctx, "finance.read")) {
+    const rows = debtRows(ctx, { branchId: query?.branchId });
+    const todayTx = data.payments.filter((p) => p.status === "active" && p.date === today && inBranch(scope, p.branchId));
+    const soon = addDaysIso(today, data.billing.dueSoonDays);
+    const overdue = rows.filter((r) => r.overdue > 0).sort((a, b) => b.overdueDays - a.overdueDays || b.overdue - a.overdue);
+    const dueToday = rows.filter((r) => r.dueToday && r.overdue === 0);
+    const upcoming = rows.filter((r) => r.overdue === 0 && !r.dueToday && !!r.oldestDueDate && r.oldestDueDate > today && r.oldestDueDate <= soon).sort((a, b) => a.oldestDueDate!.localeCompare(b.oldestDueDate!));
+    result.finance = {
+      receivedToday: todayTx.reduce((t, p) => t + signed(p), 0), paymentsToday: todayTx.filter((p) => p.kind === "payment").length,
+      overdueDebtors: overdue.length, overdueDebt: rows.reduce((t, r) => t + r.overdue, 0), dueSoon: upcoming.length, dueTodayCount: dueToday.length,
+      overdue: overdue.slice(0, 6), dueToday: dueToday.slice(0, 6), upcoming: upcoming.slice(0, 6),
+    };
+  }
+  return result;
+}
+function monthEnds(n: number) { const out: Date[] = []; const d = new Date(); for (let i = n - 1; i >= 0; i -= 1) out.push(new Date(d.getFullYear(), d.getMonth() - i + 1, 0, 23, 59)); return out; }
+
+/** Branch report. Attendance and grades cover the last 30 days; growth covers `months` month-ends. */
+function branchReport(branchId: string, months = 6): BranchReport {
+  const data = getDb(); const branch = byId(data.branches, branchId) ?? fail(404, "Filial topilmadi");
+  const groups = data.groups.filter((g) => g.branchId === branchId && g.status === "active");
+  const ens = data.enrollments.filter((e) => e.branchId === branchId);
+  const active = new Set(ens.filter((e) => e.status === "active").map((e) => e.studentId));
+  const growth = monthEnds(Math.min(12, Math.max(3, months))).map((end) => {
+    const iso = isoDate(end);
+    return { label: MONTHS[end.getMonth()], detail: `${MONTHS_FULL[end.getMonth()]} ${end.getFullYear()}`, value: new Set(ens.filter((e) => e.startDate <= iso && (!e.endDate || e.endDate > iso)).map((e) => e.studentId)).size };
+  });
+  const since90 = isoDate(addDays(new Date(), -90));
+  const terminated = new Set(ens.filter((e) => e.status === "terminated" && (e.endDate ?? "") >= since90).map((e) => e.studentId));
+  const since30 = isoDate(addDays(new Date(), -30));
+  const recs = recordsWhere((l) => l.branchId === branchId && l.date >= since30);
+  const capacity = groups.reduce((s, g) => s + g.capacity, 0);
+  const enrolled = groups.reduce((s, g) => s + data.enrollments.filter((e) => e.groupId === g.id && e.status === "active").length, 0);
+  const rooms = data.rooms.filter((r) => r.branchId === branchId && !r.online && r.active).map((r) => {
+    const hours = groups.filter((g) => g.roomId === r.id).reduce((s, g) => s + (g.days.length * g.durationMinutes) / 60, 0);
+    return { id: r.id, name: r.name, utilization: Math.min(100, Math.round((hours / (6 * 12)) * 100)) };
+  });
+  return {
+    branchId, branchName: branch!.name, activeStudents: active.size, growth,
+    groupOccupancy: pct(enrolled, capacity), attendanceRate: rate(recs), averageGrade: gradesOf(recs),
+    retention: pct(active.size, active.size + terminated.size), roomUtilization: rooms.length ? Math.round(rooms.reduce((s, r) => s + r.utilization, 0) / rooms.length) : null,
+    teachers: data.teachers.filter((t) => t.branchId === branchId).map((t) => { const tr = recordsWhere((l) => l.teacherId === t.id); const row = teacherRow(t);
+      return { id: t.id, name: fullName(t), weeklyHours: row.weeklyHours, groups: row.groups, attendanceRate: rate(tr), averageGrade: gradesOf(tr), onTime: row.attendanceOnTime }; }),
+    courses: data.courses.map((c) => { const cg = groups.filter((g) => g.courseId === c.id); const ids = new Set(cg.map((g) => g.id)); const cr = recordsWhere((l) => ids.has(l.groupId));
+      return { id: c.id, name: c.name, students: new Set(data.enrollments.filter((e) => ids.has(e.groupId) && e.status === "active").map((e) => e.studentId)).size, averageGrade: gradesOf(cr) }; })
+      .filter((c) => c.students > 0).sort((a, b) => b.students - a.students),
+    rooms, groups: groups.map((g) => { const r = groupRow(g); return { id: g.id, name: g.name, enrolled: r.enrolled, capacity: g.capacity, attendanceRate: r.attendanceRate }; }),
+  };
+}
+function reports(ctx: Ctx, kind: string | undefined, query: any): unknown {
+  const data = getDb();
+  if (kind === "admin") {
+    need(ctx, "reports.branch", "reports.network");
+    const scope = branchScope(ctx, query.branchId);
+    const days = Number(query.days) || 30; const since = addDays(new Date(), -days);
+    const students = data.students.filter((s) => inBranch(scope, s.branchId) && s.registeredAt >= since.toISOString()).sort((a, b) => b.registeredAt.localeCompare(a.registeredAt));
+    const weeks = Math.ceil(days / 7);
+    const registrations = Array.from({ length: weeks }, (_, i) => { const from = addDays(new Date(), -(weeks - i) * 7); const to = addDays(from, 7);
+      const end = addDays(to, -1);
+      return { label: `${from.getDate()}-${MONTHS[from.getMonth()].toLowerCase()}`, detail: `${from.getDate()}-${MONTHS_GEN[from.getMonth()]} – ${end.getDate()}-${MONTHS_GEN[end.getMonth()]} haftasi`, value: students.filter((s) => s.registeredAt >= from.toISOString() && s.registeredAt < to.toISOString()).length }; });
+    const lessons = data.lessons.filter((l) => inBranch(scope, l.branchId) && l.date >= isoDate(since) && l.date <= todayIso());
+    const result: AdminReport = {
+      registrations, newStudents: students.map((s) => ({ id: s.id, name: fullName(s), registeredAt: s.registeredAt, groups: data.enrollments.filter((e) => e.studentId === s.id).map((e) => byId(data.groups, e.groupId)?.name).join(", ") })),
+      groups: data.groups.filter((g) => inBranch(scope, g.branchId) && g.status === "active").map((g) => { const r = groupRow(g); return { id: g.id, name: g.name, enrolled: r.enrolled, capacity: g.capacity, attendanceRate: r.attendanceRate }; }),
+      cancelledLessons: lessons.filter((l) => l.status === "cancelled").length, lessonsHeld: lessons.filter((l) => l.status === "done").length,
+      attendanceRate: rate(recordsWhere((l) => inBranch(scope, l.branchId) && l.date >= isoDate(since))),
+    };
+    return result;
+  }
+  if (kind === "branch") {
+    const months = Number(query.months) || 6;
+    if (can(ctx, "reports.network")) return branchReport(String(query.branchId || data.branches[0].id), months);
+    need(ctx, "reports.branch");
+    return branchReport(ctx.user.branchId ?? fail(403, "Filial biriktirilmagan"), months);
+  }
+  if (kind === "network") {
+    need(ctx, "reports.network");
+    const branches = data.branches.filter((b) => b.active).map((b) => { const { teachers: _t, rooms: _r, groups: _g, ...rest } = branchReport(b.id, Number(query.months) || 6); return rest; });
+    const since30 = isoDate(addDays(new Date(), -30));
+    const allRecs = recordsWhere((l) => l.date >= since30);
+    const activeAll = branches.reduce((s, b) => s + b.activeStudents, 0);
+    const result: NetworkReport = { branches, totals: { activeStudents: activeAll, attendanceRate: rate(allRecs), averageGrade: gradesOf(allRecs), retention: avg(branches.map((b) => b.retention ?? 0)) } };
+    return result;
+  }
+  if (kind === "teacher") {
+    need(ctx, "reports.teacher");
+    const groups = visibleGroups(ctx).filter((g) => g.status === "active");
+    const result: TeacherReport = {
+      groups: groups.map((g) => { const r = recordsWhere((l) => l.groupId === g.id); return { id: g.id, name: g.name, students: groupRow(g).enrolled, attendanceRate: rate(r), averageGrade: gradesOf(r) }; }),
+      atRisk: groups.flatMap((g) => data.enrollments.filter((e) => e.groupId === g.id && e.status === "active").map((e) => {
+        const r = recordsWhere((l, x) => l.groupId === g.id && x.studentId === e.studentId); const ar = rate(r); const gr = gradesOf(r);
+        const reasons = [ar !== null && ar < 80 ? `davomat ${ar}%` : "", gr !== null && gr < 7 ? `o'rtacha baho ${gr}` : ""].filter(Boolean);
+        return reasons.length ? { studentId: e.studentId, name: fullName(byId(data.students, e.studentId)!), groupName: g.name, attendanceRate: ar, averageGrade: gr, reason: reasons.join(", ") } : null;
+      }).filter((x): x is NonNullable<typeof x> => !!x)),
+    };
+    return result;
+  }
+  return fail(404, "Hisobot topilmadi");
+}
+function progress(ctx: Ctx, studentId: string): StudentProgress {
+  const data = getDb(); const student = byId(data.students, studentId) ?? fail(404, "O'quvchi topilmadi");
+  let ens = data.enrollments.filter((e) => e.studentId === studentId);
+  if (isRole(ctx, "teacher")) { const own = teacherGroupIds(ctx); ens = ens.filter((e) => own.has(e.groupId)); }
+  const groupIds = new Set(ens.map((e) => e.groupId));
+  const lessons = data.lessons.filter((l) => groupIds.has(l.groupId)).sort((a, b) => b.date.localeCompare(a.date));
+  const attendance = lessons.flatMap((l) => (data.attendance[l.id] ?? []).filter((r) => r.studentId === studentId).map((r) => ({ date: l.date, courseName: byId(data.courses, l.courseId)?.name ?? "—", mark: r.mark, topic: l.topic })));
+  const today = todayIso();
+  const homework = lessons.filter((l) => l.homework && l.status !== "cancelled" && l.date >= isoDate(addDays(new Date(), -14))).map((l) => {
+    const next = data.lessons.filter((x) => x.groupId === l.groupId && x.date > l.date && x.status !== "cancelled").sort((a, b) => a.date.localeCompare(b.date))[0];
+    return { lessonId: l.id, date: l.date, courseName: byId(data.courses, l.courseId)?.name ?? "—", text: l.homework, due: next?.date ?? today };
+  });
+  return {
+    student: student!, attendance, homework,
+    courses: ens.map((e) => {
+      const g = byId(data.groups, e.groupId); const t = g ? byId(data.teachers, g.teacherId) : undefined;
+      const recs = data.lessons.filter((l) => l.groupId === e.groupId).flatMap((l) => (data.attendance[l.id] ?? []).filter((r) => r.studentId === studentId).map((r) => ({ r, l })));
+      return { enrollment: e, courseName: byId(data.courses, e.courseId)?.name ?? "—", groupName: g?.name ?? "—", teacherName: t ? fullName(t) : "—",
+        attendanceRate: rate(recs.map((x) => x.r)), averageGrade: gradesOf(recs.map((x) => x.r)),
+        grades: recs.filter((x) => x.r.grade !== null).map((x) => ({ date: x.l.date, value: x.r.grade!, topic: x.l.topic })).sort((a, b) => b.date.localeCompare(a.date)) };
+    }),
+  };
+}
+
+function usersRoute(ctx: Ctx, method: string, id: string | undefined, sub: string | undefined, query: any, body: any) {
+  const data = getDb();
+  need(ctx, "users.manage");
+  if (method === "GET") { const q = String(query.q ?? "").toLowerCase(); return data.users.filter((u) => (!query.role || u.role === query.role) && (!q || `${u.fullName} ${u.username}`.toLowerCase().includes(q))); }
+  const temp = () => `K${Math.random().toString(36).slice(2, 8)}!`;
+  const NEEDS_BRANCH: Role[] = ["admin", "teacher", "student"];
+  if (method === "POST" && !id) {
+    required(body, { username: "Login", fullName: "F.I.Sh.", role: "Rol" });
+    if (!(ROLES as readonly string[]).includes(body.role)) fail(422, "Rol noto'g'ri");
+    if (data.users.some((u) => u.username === body.username)) fail(409, "Bu login band");
+    if (NEEDS_BRANCH.includes(body.role) && !body.branchId) fail(422, "Bu rol uchun filialni tanlang");
+    const user: User = { id: nextId("u"), username: body.username, fullName: body.fullName, role: body.role, branchId: NEEDS_BRANCH.includes(body.role) ? body.branchId : null, personId: body.personId || null, active: true, email: body.email ?? "", lastLoginAt: null };
+    const temporaryPassword = temp(); data.users.push(user); data.passwords[user.id] = temporaryPassword;
+    audit(ctx, "user.create", "user", user.id, `${user.username} (${user.role})`); persist(); return { user, temporaryPassword };
+  }
+  const user = byId(data.users, id ?? "") ?? fail(404, "Foydalanuvchi topilmadi");
+  if (sub === "reset-password") { const temporaryPassword = temp(); data.passwords[user!.id] = temporaryPassword; audit(ctx, "user.reset-password", "user", user!.id, user!.username); persist(); return { temporaryPassword }; }
+  if (user!.id === ctx.user.id && (body?.active === false || (body?.role && body.role !== user!.role))) fail(422, "O'z hisobingizni bloklab yoki rolini o'zgartirib bo'lmaydi");
+  if (body?.role && NEEDS_BRANCH.includes(body.role) && !(body.branchId ?? user!.branchId)) fail(422, "Bu rol uchun filialni tanlang");
+  Object.assign(user, pick(body, ["fullName", "role", "branchId", "email", "active"]));
+  audit(ctx, "user.update", "user", user!.id, JSON.stringify(pick(body, ["role", "branchId", "active"]))); persist(); return user;
+}

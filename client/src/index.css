@@ -1,0 +1,133 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * Kingdom Education design tokens (mirrors the "Kingdom Education" design system).
+ * Values are HSL triples so Tailwind can apply opacity. Brand colours come from the logo:
+ * purple #641C6C, gold #E8B040. Gold is a mark colour — never body text on light grounds.
+ */
+:root {
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-serif: Georgia, serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --background: 240 11% 97%;
+  --foreground: 240 6% 10%;
+  --card: 0 0% 100%;
+  --card-foreground: 240 6% 10%;
+  --card-border: 240 10% 90%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 240 6% 10%;
+  --popover-border: 240 10% 90%;
+
+  --primary: 294 59% 27%;
+  --primary-hover: 294 58% 21%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 240 9% 95%;
+  --secondary-foreground: 240 6% 10%;
+  --muted: 240 9% 95%;
+  --muted-foreground: 240 6% 40%;
+  --accent: 300 31% 95%;
+  --accent-foreground: 294 59% 27%;
+  --destructive: 4 76% 40%;
+  --destructive-foreground: 0 0% 100%;
+  --success: 154 55% 27%;
+  --success-soft: 145 41% 93%;
+  --warning: 39 100% 27%;
+  --warning-soft: 43 100% 94%;
+  --danger-soft: 5 86% 97%;
+  --gold: 40 79% 58%;
+  --gold-soft: 44 76% 92%;
+  --gold-ink: 42 80% 23%;
+
+  --border: 240 10% 90%;
+  --input: 240 5% 58%;
+  --ring: 294 59% 27%;
+  --radius: 0.75rem;
+
+  --chart-1: 294 59% 27%;
+  --chart-2: 40 79% 58%;
+  --chart-3: 240 6% 40%;
+  --chart-4: 240 5% 58%;
+  --chart-5: 240 10% 80%;
+
+  --sidebar: 0 0% 100%;
+  --sidebar-foreground: 240 6% 10%;
+  --sidebar-border: 240 10% 90%;
+  --sidebar-ring: 294 59% 27%;
+  --sidebar-primary: 294 59% 27%;
+  --sidebar-primary-foreground: 0 0% 100%;
+  --sidebar-accent: 300 31% 95%;
+  --sidebar-accent-foreground: 294 59% 27%;
+}
+
+.dark {
+  --background: 240 9% 6%;
+  --foreground: 240 10% 94%;
+  --card: 240 8% 10%;
+  --card-foreground: 240 10% 94%;
+  --card-border: 240 7% 19%;
+  --popover: 240 8% 10%;
+  --popover-foreground: 240 10% 94%;
+  --popover-border: 240 7% 19%;
+
+  --primary: 298 37% 80%;
+  --primary-hover: 298 45% 86%;
+  --primary-foreground: 294 60% 12%;
+  --secondary: 240 7% 13%;
+  --secondary-foreground: 240 10% 94%;
+  --muted: 240 7% 13%;
+  --muted-foreground: 240 5% 65%;
+  --accent: 294 40% 17%;
+  --accent-foreground: 298 37% 80%;
+  --destructive: 4 92% 69%;
+  --destructive-foreground: 4 80% 6%;
+  --success: 152 69% 58%;
+  --success-soft: 152 45% 11%;
+  --warning: 39 90% 63%;
+  --warning-soft: 38 67% 12%;
+  --danger-soft: 5 53% 15%;
+  --gold: 40 67% 56%;
+  --gold-soft: 43 57% 15%;
+  --gold-ink: 44 76% 74%;
+
+  --border: 240 7% 19%;
+  --input: 240 6% 44%;
+  --ring: 298 37% 80%;
+
+  --sidebar: 240 8% 10%;
+  --sidebar-foreground: 240 10% 94%;
+  --sidebar-border: 240 7% 19%;
+  --sidebar-ring: 298 37% 80%;
+  --sidebar-primary: 298 37% 80%;
+  --sidebar-primary-foreground: 294 60% 12%;
+  --sidebar-accent: 294 40% 17%;
+  --sidebar-accent-foreground: 298 37% 80%;
+}
+
+@layer base {
+  * { @apply border-border; }
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 20px;
+  }
+  h1, h2, h3, h4 { @apply font-bold tracking-tight; }
+  /* Keyboard focus for clickable things; form fields draw their own (border + soft ring). */
+  :where(a, button, [role="button"], [role="tab"], [role="radio"], [tabindex], summary):focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
+  .num { font-variant-numeric: tabular-nums; }
+}
+
+/* Receipts: only the .print-area is printed (dialogs live in a portal, so hide by visibility). */
+@media print {
+  body * { visibility: hidden !important; }
+  .print-area, .print-area * { visibility: visible !important; }
+  .print-area { position: absolute; inset: 0 auto auto 0; width: 100%; max-width: 160mm; border: 0 !important; color: #000; background: #fff; }
+  @page { margin: 12mm; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
