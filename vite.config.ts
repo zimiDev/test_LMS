@@ -19,6 +19,7 @@ export default defineConfig({
         ]
       : []),
   ],
+
   resolve: {
     alias: {
       "@": path.resolve(import.meta.dirname, "client", "src"),
@@ -26,13 +27,15 @@ export default defineConfig({
       "@assets": path.resolve(import.meta.dirname, "attached_assets"),
     },
   },
+
   root: path.resolve(import.meta.dirname, "client"),
+
   build: {
     outDir: path.resolve(import.meta.dirname, "dist/public"),
     emptyOutDir: true,
-    // exceljs (~940 kB) is only fetched when someone downloads an Excel file; the initial load stays small.
     chunkSizeWarningLimit: 1000,
   },
+
   server: {
     host: "0.0.0.0",
     port: 5000,
@@ -40,5 +43,10 @@ export default defineConfig({
       strict: true,
       deny: ["**/.*"],
     },
+  },
+
+  preview: {
+    host: "0.0.0.0",
+    allowedHosts: ["test-lms-e94f.onrender.com"],
   },
 });
