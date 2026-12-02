@@ -459,6 +459,8 @@ export interface StudentProgress {
     courseName: string;
     groupName: string;
     teacherName: string;
+    /** The group's weekly pattern (Kurslarim). */
+    schedule?: { days: number[]; start: string; end: string; roomName: string } | null;
     attendanceRate: number | null;
     averageGrade: number | null;
     grades: { date: string; value: number; topic: string }[];

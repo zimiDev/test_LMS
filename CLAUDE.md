@@ -38,6 +38,10 @@ The complete, independently deployable **LMS frontend** for Kingdom Education: a
 - `node scripts/ui-check.mjs <dir> --lang ru` renders every role × size in Russian and reports untranslated words (words not found in stored data), missing keys, raw `{0}` placeholders and clipped labels; the `i18n:` workflow checks switching inside open forms and dialogs, reload, sign-in and sign-out.
 - The mock API answers in the current language (errors, report sections, Excel sheet titles and columns).
 
+## Learning materials removed (v2.6, 2026-12-02)
+
+- No materials anywhere (course drawer, Kurslarim, search, texts in UZ/RU). `/courses/{id}/materials` answers 404; `data.materials` stays stored. Old URLs (`/materials`, `/my/materials`, `/courses/:id/materials`) redirect: student → `/my/courses`, others → landing page. Kurslarim shows group, teacher, start date and the weekly schedule (`StudentProgress.courses[].schedule`). ui-check flags any screen mentioning materials.
+
 ## Roles v2.5 and navigation (2026-12-02)
 
 - Director: views payments, debts and the timetable of all branches; **no new payments** (`payments.write` locked) and **no timetable/group writes** (`lessons.write`, `groups.write` locked); keeps refunds/corrections, holidays, accounting approval. Only the branch administrator accepts payments; manager + administrator manage the timetable. Mock DB v7 strips the locked grants.

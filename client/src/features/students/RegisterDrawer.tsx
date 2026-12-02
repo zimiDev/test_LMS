@@ -123,7 +123,7 @@ export function RegisterDrawer({ open, onClose, onOpenStudent, prefill }: { open
           </dl>
           {money && done.account && <AccountLine a={done.account} />}
           {receipt && <Receipt p={receipt} after={done.account} />}
-          <p className="text-[13px] text-muted-foreground">{tl("Login va parolni o'quvchiga bering — u telefonida dars jadvali, kurslari va materiallari, davomati, to'lovlari va qarzini ko'radi.")}</p>
+          <p className="text-[13px] text-muted-foreground">{tl("Login va parolni o'quvchiga bering — u telefonida dars jadvali, kurslari, davomati, to'lovlari va qarzini ko'radi.")}</p>
         </div>
       ) : (
         <div className="flex flex-col gap-6">

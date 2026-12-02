@@ -10,7 +10,7 @@ Source of truth: `client/src/app/permissions.ts`. The mock API (`client/src/mock
 | Menejer (`manager`) | `manager.demo` | All branches | Runs operations: teachers, courses (create, set prices), groups, rooms, timetables, students, enrolments. **Reads** payments, receipts, balances and debts but never changes money. Attendance is read-only. Views and exports reports and the monthly workbook; cannot prepare/approve it or manage roles. |
 | Administrator (`admin`) | `admin.demo` (Chilonzor), `admin2.demo` (Yunusobod), `admin3.demo` (Samarqand) | Own branch | Registers students, edits profiles and start dates, second course, transfer, freeze/end; branch groups, rooms and timetable; accepts full and partial payments; branch debts and the branch monthly workbook. No attendance, corrections/refunds, price editing or organisation settings. |
 | Ustoz (`teacher`) | `teacher.demo`, `teacher2.demo` | Own groups and lessons | Davomat only: weekly timetable, groups, rosters, attendance history, group summaries; marks Keldi/Kechikdi/Kelmadi/Sababli and saves. |
-| O'quvchi (`student`) | `student.demo` | Self | Read-only: next lesson, timetable, courses, materials, attendance, payments, receipts, per-course balances and due dates. |
+| O'quvchi (`student`) | `student.demo` | Self | Read-only: next lesson, timetable, courses (group, teacher, weekly schedule), attendance, payments, receipts, per-course balances and due dates. |
 
 All demo passwords: `demo1234`. Landing page: Bosh sahifa (`/dashboard`) for everyone except the teacher (`/attendance`).
 

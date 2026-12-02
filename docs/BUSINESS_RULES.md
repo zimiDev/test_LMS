@@ -166,7 +166,8 @@ These are **not** resolved by Kingdom Education yet. Each is either a configurab
 1. Teachers can edit from the lesson date up to `attendanceEditDays` days later; after that it is read-only for them. The **director can always correct** a held lesson (audited as `attendance.correct`). Never for future or cancelled lessons.
 2. Teachers mark attendance on their own lessons; managers read it; administrators neither mark nor see it. Marks: Keldi, Kechikdi, Kelmadi, Sababli, with an optional note.
 2a. **Unsubmitted vs saved.** Opening a roster creates nothing: an unsaved lesson returns every student with `mark: null` and `saved: false` and the screen says "Davomat hali kiritilmagan". *Hammasi keldi* fills the marks; saving is enabled only when every student is marked (the server also refuses incomplete sheets, 422).
-3. **Pilot:** grading, topics, homework and materials are hidden. Grades 1…`gradeScale` stay in the data model; existing grades and homework are preserved and not changed by attendance saves.
+3. **Learning materials are removed** (v2.6) from every role, menu, search and the student portal; old links redirect (student → Kurslarim, others → landing page). Stored records are kept.
+3a. **Pilot:** grading, topics and homework are hidden. Grades 1…`gradeScale` stay in the data model; existing grades and homework are preserved and not changed by attendance saves.
 4. A failed save keeps the teacher's marks on screen; saving again is safe (the sheet is replaced as a whole).
 
 ## 8.1 Reports (Hisobotlar)

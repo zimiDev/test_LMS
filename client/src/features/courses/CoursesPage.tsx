@@ -31,7 +31,7 @@ export default function CoursesPage() {
   const current = courses.data?.find((c) => c.id === state.id) ?? null;
   return (
     <Page>
-      <PageHeader title={tl("Kurslar")} subtitle={tl("Kurslar katalogi, dars tuzilmasi va o'quv materiallari")} actions={write && <Button onClick={() => setState({ new: "1" })}><Plus />{tl("Yangi kurs")}</Button>} />
+      <PageHeader title={tl("Kurslar")} subtitle={tl("Kurslar katalogi va dars tuzilmasi")} actions={write && <Button onClick={() => setState({ new: "1" })}><Plus />{tl("Yangi kurs")}</Button>} />
       <Toolbar><SearchInput value={state.q} onChange={(v) => setState({ q: v })} placeholder={tl("Kursni qidirish")} /></Toolbar>
       <Panel><DataTable caption={tl("Kurslar")} columns={columns} rows={courses.data?.filter((c) => !q || c.name.toLowerCase().includes(q))} loading={courses.isLoading} error={courses.error} onRetry={() => courses.refetch()} rowKey={(c) => c.id} onRowClick={(c) => setState({ id: c.id })} selectedKey={state.id} /></Panel>
       <CourseDrawer course={state.new ? null : current} open={!!state.new || !!current} onClose={() => setState({ id: "", new: "" })} write={write} />
@@ -87,7 +87,6 @@ function CourseDrawer({ course, open, onClose, write }: { course: CourseRow | nu
           {course.monthlyFee !== undefined && <><dt className="text-muted-foreground">{tl("Oylik narx")}</dt><dd><Money value={course.monthlyFee} /></dd></>}
           <dt className="text-muted-foreground">{tl("Tavsif")}</dt><dd>{course.description || "—"}</dd>
         </dl>
-        <div className="mt-5"><Materials courseId={course.id} canAdd={false} /></div>
       </Drawer>
     );
   }
@@ -129,41 +128,7 @@ function CourseDrawer({ course, open, onClose, write }: { course: CourseRow | nu
             <Switch checked={f.active} onCheckedChange={(v) => set({ active: v })} aria-label={tl("Qabul ochiq")} />
           </label>
         </FormSection>
-        <FormSection title={tl("O'quv materiallari")} description={tl("O'quvchilar o'z sahifasida ko'radi.")}>
-          {course ? <Materials courseId={course.id} canAdd embedded /> : <p className="text-[13px] text-muted-foreground">{tl("Kurs yaratilgandan so'ng material qo'shishingiz mumkin.")}</p>}
-        </FormSection>
       </form>
     </Drawer>
-  );
-}
-
-export function Materials({ courseId, canAdd, embedded }: { courseId: string; canAdd: boolean; embedded?: boolean }) {
-  const list = useApi(["materials", courseId], () => api.courses.materials(courseId));
-  const [f, setF] = useState({ title: "", url: "" });
-  const [tried, setTried] = useState(false);
-  const urlOk = /^https?:\/\/\S+\.\S+/.test(f.url);
-  const add = useApiMutation(() => api.courses.addMaterial(courseId, { ...f, kind: /\.(pdf|docx?|pptx?|xlsx?)$/i.test(f.url) ? "file" : "link" }), { invalidate: ["materials"], success: tl("Material qo'shildi"), onSuccess: () => { setF({ title: "", url: "" }); setTried(false); } });
-  return (
-    <section className="flex flex-col gap-2">
-      {!embedded && <h3 className="text-[15px] font-bold">{tl("O'quv materiallari")}</h3>}
-      {list.data?.length === 0 ? <EmptyState title={tl("Hali material yo'q")} /> : (
-        <ul className="divide-y rounded-md border text-[13px]">{list.data?.map((m) => (
-          <li key={m.id}><a href={m.url} target="_blank" rel="noreferrer" className="flex items-center gap-2.5 px-3 py-2 hover:bg-muted">
-            {m.kind === "file" ? <FileText className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden /> : <Link2 className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />}
-            <span className="min-w-0 flex-1"><span className="block truncate font-medium">{m.title}</span><span className="block text-xs text-muted-foreground">{m.kind === "file" ? tl("Fayl") : tl("Havola")} · {fmt.date(m.addedAt)}</span></span>
-            <ExternalLink className="h-4 w-4 shrink-0 text-muted-foreground" aria-label={tl("Yangi oynada ochiladi")} /></a></li>
-        ))}</ul>
-      )}
-      {canAdd && (
-        <div className="flex flex-col gap-2 rounded-md border border-dashed p-3">
-          <p className="text-xs font-semibold text-muted-foreground">{tl("Yangi material")}</p>
-          <div className="grid gap-2 sm:grid-cols-2">
-            <Field label={tl("Nomi")} error={tried && !f.title.trim() ? tl("Nomini kiriting") : null}><Input value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder={tl("Masalan: Unit 6 — audio")} /></Field>
-            <Field label={tl("Havola (URL)")} error={tried && !urlOk ? tl("To'liq havola kiriting: https://…") : null}><Input type="url" inputMode="url" value={f.url} onChange={(e) => setF({ ...f, url: e.target.value })} placeholder="https://" /></Field>
-          </div>
-          <div><Button type="button" size="sm" variant="outline" disabled={add.isPending} onClick={() => { setTried(true); if (f.title.trim() && urlOk) add.mutate(undefined); }}><Plus />{tl("Qo'shish")}</Button></div>
-        </div>
-      )}
-    </section>
   );
 }

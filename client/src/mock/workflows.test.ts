@@ -764,3 +764,14 @@ describe("monthly report loads in steps", () => {
     expect(status(() => as("teacher.demo").get("/accounting/monthly/04", { month }))).toBe(403);
   });
 });
+
+describe("learning materials removed (v2.6)", () => {
+  it("no longer serves materials, keeps the stored records and gives Kurslarim the group schedule", () => {
+    const st = as("student.demo");
+    const p = st.get<StudentProgress>(`/students/${st.s.user.personId}/progress`);
+    expect(p.courses.length).toBeGreaterThan(0);
+    expect(p.courses[0].schedule?.days.length).toBeGreaterThan(0);
+    expect(status(() => st.get(`/courses/${p.courses[0].enrollment.courseId}/materials`))).toBe(404);
+    expect(status(() => as("director.demo").send("POST", `/courses/${p.courses[0].enrollment.courseId}/materials`, { title: "x", url: "https://x.uz" }))).toBe(404);
+  });
+});

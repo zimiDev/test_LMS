@@ -50,7 +50,7 @@ The LMS frontend is complete and runs against an in-browser mock (`client/src/mo
 | GET / POST, PATCH | `/rooms?branchId=` / `/rooms`, `/rooms/{id}` | scoped / `rooms.write` | online rooms never clash |
 | GET | `/courses?branchId=` | any | `CourseRow[]` incl. `monthlyFee`, `priceHistory` (FINANCE) |
 | POST, PATCH | `/courses`, `/courses/{id}` | `courses.write` | POST requires `monthlyFee`; a changed fee appends `priceHistory` and does not touch existing enrollments |
-| GET, POST | `/courses/{id}/materials` | read: any · write: `courses.write` or own-course teacher | |
+| GET, POST | `/courses/{id}/materials` | — | **Removed (v2.6)**: 404. Stored material records are kept untouched. |
 | GET / POST, PATCH | `/teachers`, `/teachers/{id}` | `academic.read` / `teachers.write` | |
 | GET, PUT | `/settings` | read: any · write: `settings.manage` | `SystemSettings` |
 | GET, PUT | `/billing-settings` | read: `finance.read` · write: `billing.manage` | `BillingSettings` (BUSINESS_RULES §5) |

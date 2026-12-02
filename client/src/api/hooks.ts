@@ -22,7 +22,7 @@ export const queryClient = new QueryClient({
 /** Resource prefixes used for cache invalidation after writes. */
 export type Resource =
   | "students" | "enrollments" | "applications" | "groups" | "lessons" | "courses" | "teachers" | "rooms" | "branches"
-  | "dashboards" | "reports" | "users" | "roles" | "settings" | "audit" | "materials" | "search"
+  | "dashboards" | "reports" | "users" | "roles" | "settings" | "audit" | "search"
   | "payments" | "debts" | "accounts" | "finance" | "paymentMethods" | "billing" | "accounting" | "holidays";
 
 /** Every cache that shows money; invalidate them all after any financial write. */

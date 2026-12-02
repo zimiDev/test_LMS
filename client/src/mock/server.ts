@@ -493,13 +493,7 @@ function rooms(ctx: Ctx, method: string, id: string | undefined, query: any, bod
 function courses(ctx: Ctx, method: string, id: string | undefined, sub: string | undefined, query: any, body: any) {
   const data = getDb();
   if (sub === "materials") {
-    const course = byId(data.courses, id ?? "") ?? fail(404, tl("Kurs topilmadi"));
-    if (method === "GET") return data.materials.filter((m) => m.courseId === course!.id).sort((a, b) => b.addedAt.localeCompare(a.addedAt));
-    if (isRole(ctx, "teacher")) { if (!can(ctx, "lessons.content") || !visibleGroups(ctx).some((g) => g.courseId === course!.id)) fail(403, tl("Bu kurs sizga biriktirilmagan")); }
-    else need(ctx, "courses.write", "lessons.content");
-    required(body, { title: tl("Sarlavha"), url: tl("Havola") });
-    const m = { id: nextId("m"), courseId: course!.id, title: body.title, url: body.url, kind: body.kind === "file" ? "file" as const : "link" as const, addedAt: new Date().toISOString() };
-    data.materials.push(m); audit(ctx, "material.add", "course", course!.id, m.title); persist(); return m;
+    fail(404, tl("Noma'lum amal")); // v2.6: section removed; data.materials is kept as stored
   }
   if (method === "GET") {
     const scope = isRole(ctx, "teacher", "student") ? null : branchScope(ctx, query.branchId);
@@ -1496,6 +1490,7 @@ function progress(ctx: Ctx, studentId: string): StudentProgress {
       const g = byId(data.groups, e.groupId); const t = g ? byId(data.teachers, g.teacherId) : undefined;
       const recs = data.lessons.filter((l) => l.groupId === e.groupId).flatMap((l) => (data.attendance[l.id] ?? []).filter((r) => r.studentId === studentId).map((r) => ({ r, l })));
       return { enrollment: e, courseName: byId(data.courses, e.courseId)?.name ?? "—", groupName: g?.name ?? "—", teacherName: t ? fullName(t) : "—",
+        schedule: g ? { days: g.days, start: g.startTime, end: addMinutes(g.startTime, g.durationMinutes), roomName: byId(data.rooms, g.roomId)?.name ?? "—" } : null,
         attendanceRate: rate(recs.map((x) => x.r)), averageGrade: gradesOf(recs.map((x) => x.r)),
         grades: recs.filter((x) => x.r.grade !== null).map((x) => ({ date: x.l.date, value: x.r.grade!, topic: x.l.topic })).sort((a, b) => b.date.localeCompare(a.date)) };
     }),

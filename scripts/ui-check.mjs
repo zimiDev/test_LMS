@@ -114,6 +114,9 @@ async function shot(page, name, path, opts = {}) {
   const text = await page.locator("main").innerText().catch(() => "");
   const bad = text.match(BAD_TEXT);
   if (bad) report.textProblems.push(`${name}: "${bad[0]}"`);
+  // Learning materials were removed (v2.6): no screen may mention them, in either language.
+  const mat = (await page.locator("body").innerText().catch(() => "")).match(/material|материал/i);
+  if (mat) report.textProblems.push(`${name}: materials text "${mat[0]}"`);
   // Page-wide horizontal scrolling is a layout bug (tables may scroll inside their own box).
   const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth).catch(() => 0);
   if (over > 1) {
@@ -1181,6 +1184,64 @@ await workflow("dashboard tiles and rows open their lists (director)", async () 
   await page.locator("main tbody tr").first().locator("td").nth(2).click();
   await page.waitForURL(/\/students\/[^/?]+\?tab=money/);
   await context.close();
+});
+
+await workflow("materials removed: not in the UI or search; old links redirect; Kurslarim opens with group and schedule", async () => {
+  const noMaterials = async (page, where) => { const t = await page.locator("body").innerText(); if (/material/i.test(t)) throw new Error(`${where} mentions materials`); };
+  // Student (phone): Kurslarim works; old links land there.
+  const st = await session("student.demo", "phone");
+  await st.page.goto(`${BASE}/my/courses`); await settle(st.page);
+  await st.page.getByRole("heading", { name: "Kurslarim" }).waitFor();
+  await st.page.getByText(/· Ustoz:/).first().waitFor();
+  await st.page.getByRole("link", { name: /Dars jadvali/ }).first().waitFor();
+  await noMaterials(st.page, "Kurslarim");
+  await shot(st.page, "flow-materials-student-courses", null, { full: true });
+  for (const p of ["/materials", "/my/materials", "/courses/c-eng/materials"]) {
+    await st.page.goto(`${BASE}${p}`); await settle(st.page);
+    if (new URL(st.page.url()).pathname !== "/my/courses") throw new Error(`student ${p} → ${st.page.url()}`);
+  }
+  // The menu (bottom bar + "Yana") has no materials entry.
+  const yana = st.page.getByRole("button", { name: /Yana/ });
+  if (await yana.count()) { await yana.first().click(); await st.page.waitForTimeout(300); await noMaterials(st.page, "student menu"); await st.page.keyboard.press("Escape"); }
+  await st.context.close();
+  // Director (desktop): course drawer, Ctrl+K, redirects to the landing page.
+  const d = await session("director.demo", "desktop");
+  await d.page.goto(`${BASE}/courses`); await settle(d.page);
+  await noMaterials(d.page, "courses list");
+  await d.page.locator("tbody tr").first().click(); await d.page.waitForTimeout(400);
+  await noMaterials(d.page, "course drawer");
+  await d.page.keyboard.press("Escape");
+  await d.page.keyboard.press("Control+k");
+  await d.page.getByPlaceholder("Ism, telefon, ID yoki guruh…").fill("material");
+  await d.page.waitForTimeout(500);
+  if ((await d.page.locator("[cmdk-item]").allInnerTexts()).some((t) => /material/i.test(t))) throw new Error("search shows materials");
+  await d.page.keyboard.press("Escape");
+  for (const p of ["/materials", "/my/materials", "/courses/c-eng/materials"]) {
+    await d.page.goto(`${BASE}${p}`); await settle(d.page);
+    if (new URL(d.page.url()).pathname !== "/dashboard") throw new Error(`director ${p} → ${d.page.url()}`);
+  }
+  await d.context.close();
+  // Teacher (phone): old link → Davomat.
+  const t = await session("teacher.demo", "phone");
+  await t.page.goto(`${BASE}/materials`); await settle(t.page);
+  if (new URL(t.page.url()).pathname !== "/attendance") throw new Error(`teacher /materials → ${t.page.url()}`);
+  await t.context.close();
+  // Admin (desktop): registration confirmation text has no materials.
+  const a = await session("admin.demo", "desktop");
+  await a.page.goto(`${BASE}/students?new=1`);
+  const dlg = a.page.locator("[role=dialog]");
+  await dlg.getByLabel(/^Ism/).fill("Yangiboy");
+  await dlg.getByLabel(/^Familiya/).fill("TEST Tekshiruv");
+  await dlg.getByLabel("Telefon raqami").fill(`+998 94 ${String(Date.now()).slice(-7, -4)} ${String(Date.now()).slice(-4, -2)} ${String(Date.now()).slice(-2)}`);
+  await dlg.getByRole("radio", { name: /Ingliz tili/ }).first().click();
+  await dlg.locator("tbody input[type=checkbox]:not([disabled])").first().check();
+  await dlg.getByRole("button", { name: "Ro'yxatga olish" }).click();
+  await a.page.getByText("ro'yxatga olindi").first().waitFor({ timeout: 8000 });
+  const confirm = await dlg.innerText();
+  if (/material/i.test(confirm)) throw new Error("registration confirmation mentions materials");
+  if (!/dars jadvali, kurslari, davomati/.test(confirm)) throw new Error("new confirmation text not shown");
+  await shot(a.page, "flow-materials-registration-confirmation");
+  await a.context.close();
 });
 
 async function task(name, user, size, start, fn) {

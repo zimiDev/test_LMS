@@ -62,9 +62,6 @@ paths:
     post: { tags: [reference], description: "courses.write; monthlyFee required", requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/Course" } } } }, responses: { "200": { description: OK } } }
   /courses/{id}:
     patch: { tags: [reference], description: "A new monthlyFee appends priceHistory; existing enrollments keep their fee", parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: OK } } }
-  /courses/{id}/materials:
-    get: { tags: [reference], parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: OK } } }
-    post: { tags: [reference], parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: OK } } }
   /teachers:
     get: { tags: [reference], responses: { "200": { description: OK } } }
     post: { tags: [reference], responses: { "200": { description: OK } } }

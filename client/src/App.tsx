@@ -31,6 +31,8 @@ function AuthenticatedApp() {
           {home !== "/dashboard" && <Route path="/dashboard"><Redirect to={home} /></Route>}
           {/* Retired screens: enrolments live in the student profile; monthly accounting lives in Hisobotlar. */}
           <Route path="/enrollments"><Redirect to={can("students.read") ? "/students" : home} replace /></Route>
+          {/* Learning materials were removed (v2.6): old links go to Kurslarim (students) or the landing page. */}
+          {["/materials", "/materials/*", "/my/materials", "/my/materials/*", "/courses/:id/materials"].map((p) => <Route key={p} path={p}><Redirect to={role === "student" ? "/my/courses" : home} replace /></Route>)}
           <Route path="/accounting"><Redirect to={can("accounting.export", "accounting.approve") ? "/reports?section=accounting" : home} replace /></Route>
           {ROUTES.map(({ path, access, component: Component }) => (
             // A page the role may not open: silently go to its landing page (nothing restricted is rendered).

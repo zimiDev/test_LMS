@@ -27,7 +27,7 @@ export const PERMISSIONS = tmap({
   "teachers.write": "Ustozlarni boshqarish",
   "rooms.write": "Xonalarni boshqarish",
   "lessons.write": "Darslarni yaratish, ko'chirish, bekor qilish",
-  "lessons.content": "Mavzu, uy vazifasi va materiallar",
+  "lessons.content": "Mavzu va uy vazifasi",
   "attendance.write": "Davomat kiritish va tahrirlash",
   "attendance.read": "Davomat ko'rsatkichlari, jurnali va hisobotlari",
   "grades.write": "Baho qo'yish",

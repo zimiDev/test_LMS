@@ -7,7 +7,7 @@ import { http, type Query } from "./client";
 import type {
   AccountingMonthly, ReportSheet,
   EditScope, PlanCheck, Adjustment, AdminDashboard, AdminReport, Application, AttendanceRecord, AuditEntry, BalanceSummary, BillingMode, BillingSettings, Branch, BranchReport, Conflict, Course, CourseRow,
-  DebtRow, Discount, Enrollment, EnrollmentRow, EnrollmentStatus, FinanceSummary, Group, GroupRow, Holiday, Lesson, LessonRow, LessonSheet, Material, Money, MonthlyReport,
+  DebtRow, Discount, Enrollment, EnrollmentRow, EnrollmentStatus, FinanceSummary, Group, GroupRow, Holiday, Lesson, LessonRow, LessonSheet, Money, MonthlyReport,
   MonthlyReportSummary, MyAccount, NetworkReport, ReportSectionKey, SectionReport, Paged, Payment, PaymentMethod, PaymentRow, Room, RolePermissions, SearchHit, Session, Student, StudentAccount, StudentProgress,
   StudentRow, SystemSettings, Teacher, TeacherReport, TeacherRow, User,
 } from "./contracts";
@@ -59,8 +59,6 @@ export const api = {
     list: (query?: Query) => http.get<CourseRow[]>("/courses", query),
     create: (input: Omit<Course, "id" | "priceHistory">) => http.post<Course>("/courses", input),
     update: (id: string, input: Partial<Course>) => http.patch<Course>(`/courses/${id}`, input),
-    materials: (courseId: string) => http.get<Material[]>(`/courses/${courseId}/materials`),
-    addMaterial: (courseId: string, input: Pick<Material, "title" | "url" | "kind">) => http.post<Material>(`/courses/${courseId}/materials`, input),
   },
   teachers: {
     list: (query?: Query) => http.get<TeacherRow[]>("/teachers", query),
