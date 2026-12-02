@@ -1,5 +1,6 @@
 /**
- * Hisobotlar — one page, seven sections: students & enrollments, courses & groups, lessons, attendance,
+ * Hisobotlar — the single entry point for reports. First section: the monthly accounting report
+ * (month, branch, totals, Excel workbook — AccountingSection). Then seven operational sections: students & enrollments, courses & groups, lessons, attendance,
  * payments, debts, expenses. A section shows only if the role may see it (attendance: director/manager;
  * money: director/administrator). The same period and branch filter drives the cards, the table and the Excel file.
  * Network roles see a per-branch breakdown and drill down by clicking a branch.
@@ -16,10 +17,13 @@ import { DataTable, EmptyState, ErrorState, FilterSelect, Page, PageHeader, Pane
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useBranches } from "@/features/shared/refs";
+import { AccountingSection, lastMonth } from "./AccountingSection";
 import { cn } from "@/lib/utils";
 
 import { tl, tlx, tmap } from "@/lib/i18n";
-const SECTIONS: { key: ReportSectionKey; label: string; needs: Permission[] }[] = tmap([
+type SectionKey = ReportSectionKey | "accounting";
+const SECTIONS: { key: SectionKey; label: string; needs: Permission[] }[] = tmap([
+  { key: "accounting", label: "Oylik hisobot", needs: ["accounting.export"] },
   { key: "students", label: "O'quvchilar va yozilishlar", needs: [] },
   { key: "courses", label: "Kurslar va guruhlar", needs: [] },
   { key: "lessons", label: "Jadval va o'tilgan darslar", needs: [] },
@@ -65,12 +69,13 @@ export default function ReportsPage() {
   const { can, session } = useAuth();
   const network = can("reports.network");
   const sections = SECTIONS.filter((s) => s.needs.every((p) => can(p)));
-  const [state, setState] = useUrlState({ section: "", period: "month", from: "", to: "", branch: "" });
+  const [state, setState] = useUrlState({ section: "", period: "month", from: "", to: "", branch: "", month: "" });
   const section = (sections.find((s) => s.key === state.section) ?? sections[0]).key;
   const { from, to } = periodOf(state.period as Preset, state.from, state.to);
   const { data: branches = [] } = useBranches();
   const branchId = network ? state.branch : session?.user.branchId ?? "";
-  const r = useApi(["reports", "section", section, from, to, branchId], () => api.reports.section(section, { from, to, branchId: branchId || undefined }), { enabled: from <= to });
+  const monthly = section === "accounting";
+  const r = useApi(["reports", "section", section, from, to, branchId], () => api.reports.section(section as ReportSectionKey, { from, to, branchId: branchId || undefined }), { enabled: from <= to && !monthly });
   const branchName = branches.find((b) => b.id === (r.data?.branchId ?? branchId))?.name;
   const scopeText = branchName ? tl("{0} filiali", branchName) : tl("Barcha filiallar");
   const label = sections.find((s) => s.key === section)!.label;
@@ -87,14 +92,15 @@ export default function ReportsPage() {
 
   return (
     <Page>
-      <PageHeader title={tl("Hisobotlar")} subtitle={`${fmt.date(from)} – ${fmt.date(to)} · ${scopeText}`}
-        actions={r.data && !r.data.missingSource && <Button variant="outline" onClick={() => exportRows(r.data!)} disabled={!r.data.rows.length}><Download />{tl("Excel")}</Button>} />
+      <PageHeader title={tl("Hisobotlar")} subtitle={monthly ? tl("Oylik buxgalteriya hisoboti") : `${fmt.date(from)} – ${fmt.date(to)} · ${scopeText}`}
+        actions={!monthly && r.data && !r.data.missingSource && <Button variant="outline" onClick={() => exportRows(r.data!)} disabled={!r.data.rows.length}><Download />{tl("Excel")}</Button>} />
       <nav aria-label={tl("Hisobot bo'limlari")} className="-mx-3 flex gap-1.5 overflow-x-auto px-3 pb-1 md:mx-0 md:flex-wrap md:px-0">
         {sections.map((s) => (
           <button key={s.key} type="button" aria-current={s.key === section ? "page" : undefined} onClick={() => setState({ section: s.key })}
             className={cn("h-9 shrink-0 rounded-md border px-3 text-[13px] font-semibold hover:bg-muted pointer-coarse:h-10", s.key === section && "border-primary bg-primary text-primary-foreground hover:bg-primary")}>{s.label}</button>
         ))}
       </nav>
+      {monthly ? <AccountingSection month={state.month || lastMonth()} branch={state.branch} onChange={(p) => setState(p)} /> : <>
       <div role="search" className="flex flex-wrap items-end gap-2">
         <Segmented<Preset> label={tl("Davr")} value={state.period as Preset} onChange={(v) => setState({ period: v })}
           options={[{ value: "month", label: tl("Shu oy") }, { value: "last", label: tl("O'tgan oy") }, { value: "30", label: tl("30 kun") }, { value: "custom", label: tl("Tanlash") }]} />
@@ -108,6 +114,7 @@ export default function ReportsPage() {
         : r.error ? <ErrorState error={r.error} onRetry={() => r.refetch()} />
         : !r.data ? <div className="flex flex-col gap-3"><Skeleton className="h-20" /><Skeleton className="h-64" /></div>
         : <SectionView rep={r.data} label={label} onBranch={network && !state.branch ? (id) => setState({ branch: id }) : undefined} />}
+      </>}
     </Page>
   );
 }

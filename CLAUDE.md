@@ -14,7 +14,7 @@ The complete, independently deployable **LMS frontend** for Kingdom Education: a
 | File | What |
 | --- | --- |
 | `docs/BUSINESS_RULES.md` | every rule, incl. §5.1 billing decisions still open — never invent policy silently, add it there |
-| `docs/ROLE_PERMISSIONS.md` | roles, matrix, hard rules (managers/teachers never see money) |
+| `docs/ROLE_PERMISSIONS.md` | roles, matrix, hard rules (manager reads money but never changes it; teachers never see money) |
 | `docs/API_CONTRACTS.md`, `docs/openapi.yaml` | endpoint contract for the backend, scheduler, integrations |
 | `docs/DESIGN.md` | design system usage, terminology, status vocabulary |
 | `docs/CHECKLIST.md` | verification status of every page/workflow |
@@ -26,7 +26,7 @@ The complete, independently deployable **LMS frontend** for Kingdom Education: a
 - Shapes live in `client/src/api/contracts.ts`; change the contract, the mock, the OpenAPI file and the docs together.
 - Money logic lives only in `client/src/domain/billing.ts` (pure, tested). Balances are computed on read; there is no stored or editable balance. Fixes are new records (void, correction, adjustment, refund, billing version).
 - Money is integer so'm. Show it with `fmt.money` / `<Money>`; input with `<MoneyInput>`.
-- Permissions: `client/src/app/permissions.ts`. Routes: `app/routes.ts` (navigation hides what a role cannot open). Finance UI checks `can("finance.read")`; the mock also redacts finance keys for roles without it.
+- Permissions: `client/src/app/permissions.ts`. Routes: `app/routes.ts` (navigation hides what a role cannot open). Finance UI checks `can("finance.read")`; money actions check `payments.write` / `payments.correct` / `accounting.approve`; the mock also redacts finance keys for roles without `finance.read`.
 - After writes, `useApiMutation` always refreshes dashboards, accounts, debts, finance and reports; pass `MONEY` for money writes.
 - Two interface languages: **Uzbek Latin (default) and Russian** (v2.3). Every user-facing string is written in Uzbek and wrapped: `tl("…")` (string), `tlx("… {0} …", node)` (JSX), `tmap(...)` for module-level label maps — all in `client/src/lib/i18n.ts`. Russian texts live in `lib/i18n.ru.ts`, keyed by the Uzbek text; plurals `{0|урок|урока|уроков}`. Stored data (names, titles, topics, notes) is never translated; status codes and IDs stay; only labels go through `tl`. The choice is a cookie (`kingdom_lang`), switched on the login page and in the header; switching re-renders in place (forms keep their values) and refetches API labels. Never `Intl` for dates — `client/src/lib/format.ts` (`fmt.*` in kit) formats both languages.
 - Brand: purple `#641C6C`, gold `#E8B040` (marks only). Logo `attached_assets/kingdom-logo.png`.
@@ -38,16 +38,28 @@ The complete, independently deployable **LMS frontend** for Kingdom Education: a
 - `node scripts/ui-check.mjs <dir> --lang ru` renders every role × size in Russian and reports untranslated words (words not found in stored data), missing keys, raw `{0}` placeholders and clipped labels; the `i18n:` workflow checks switching inside open forms and dialogs, reload, sign-in and sign-out.
 - The mock API answers in the current language (errors, report sections, Excel sheet titles and columns).
 
+## Roles v2.4 (2026-12-02)
+
+- `ROLE_LOCKED` (permissions.ts) lists what each role can never get; `PUT /roles` refuses it (422) and `effectivePermissions` drops it from stored grants.
+- Director: everything, incl. attendance correction after the teacher window, payment corrections/refunds, preparing/approving accounting.
+- Manager: all branches; teachers, courses + prices, groups, rooms, timetable, students, enrolments. Payments/debts/receipts **read-only**; attendance read-only; reports + monthly Excel view/export. No money writes, no roles.
+- Administrator: own branch; registration, enrolment changes, groups/rooms/timetable, full and partial payments, branch monthly Excel. No attendance, corrections/refunds, course prices, org settings.
+- Teacher: Davomat only (tabs Darslar · Jadval · Guruhlarim · Tarix). Unsaved roster = `mark: null`; save needs every student marked; edit window `attendanceEditDays`.
+- Unauthorized URL / other branch's record → silent redirect to the landing page (`ErrorState` redirects on 403). Sign-in always opens the landing page.
+- No Yozilishlar page (`/enrollments` → `/students`). Monthly accounting lives in Hisobotlar (`/reports?section=accounting`, `GET /accounting/monthly`); workbook v2 has 6 sheets, payments split per allocation with the receipt total once; expenses have no source.
+- A holiday inside a moved series closes only that date (`PATCH /lessons/{id}` → `holidays`).
+- Mock DB version 6 migrates v3–v5 in place (role defaults reset, reports rebuilt).
+
 ## Pilot simplification (v2.2, 2026-12-02)
 
 - Hard pilot layer: `PILOT_REVOKED` + `effectivePermissions` in `app/permissions.ts` (session and every mock request). No grading/lesson content for anyone; admins have no attendance; teachers only attendance.
 - `attendance.read` gates every attendance number, column, tab and report (director, manager). Without it the API nulls `attendanceRate*` and empties `missingAttendance`/`atRisk`. Existing attendance/grade data is never deleted.
 - Teachers land on `/attendance` (`HOME` in permissions.ts) and see only their own lessons.
 - Every student name links to `/students/:id`. There is no student drawer anymore.
-- Payments never ask for a transaction number. Course first: one active course preselected.
+- Payments never ask for a transaction number. Course first: one active course preselected. One Summa field + "Qarz summasini qo'yish"; no presets; 0/negative refused.
 - Recurring schedule: `PUT /groups/{id}/schedule` (no dates). One-off lesson keeps its date.
 - Reports: `GET /reports/section` — one period/branch filter for cards, table and Excel; expenses = missing source.
-- Mock DB version 4 migrates v3 data in place (no reseed).
+- (Mock DB version: see Roles v2.4.)
 
 ## Operational UX rules (v2.1, 2026-12-01)
 

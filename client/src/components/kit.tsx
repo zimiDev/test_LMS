@@ -3,7 +3,7 @@
  * "Kingdom Education" design system). Keep page code to data + layout.
  */
 import { cloneElement, isValidElement, memo, useEffect, useId, useMemo, useState, type ReactElement, type ReactNode } from "react";
-import { Link, useLocation, useSearch } from "wouter";
+import { Link, useLocation, useSearch, Redirect } from "wouter";
 import {
   AlertCircle, AlertTriangle, BookOpen, Building2, CalendarDays, CheckSquare, ChevronLeft, ChevronRight, ClipboardList, DoorOpen, FileSpreadsheet, FileText, GraduationCap,
   Home, Inbox, Layers, Loader2, RotateCw, ScrollText, Search, Settings, ShieldCheck, Star, UserPlus, Users, BarChart3, Wallet, X,
@@ -210,7 +210,7 @@ export function StatusBadge({ kind, value }: { kind: "enrollment"; value: Enroll
 }
 const ACCOUNT: Record<AccountStatus, [string, BadgeProps["variant"]]> = tmap({ clear: ["To'langan", "success"], due_soon: ["To'lov kutilmoqda", "warning"], overdue: ["Qarzdor", "destructive"], advance: ["Avans", "gold"] }, ["0"]);
 const OBLIGATION: Record<ObligationStatus, [string, BadgeProps["variant"]]> = tmap({ paid: ["To'langan", "success"], partial: ["Qisman", "warning"], pending: ["Kutilmoqda", "secondary"], overdue: ["Muddati o'tgan", "destructive"], frozen: ["Muzlatilgan", "secondary"], upcoming: ["Kelgusi oy", "outline"] }, ["0"]);
-const REPORT: Record<ReportStatus, [string, BadgeProps["variant"]]> = tmap({ draft: ["Qoralama", "warning"], approved: ["Tasdiqlangan", "success"], archived: ["Arxivda", "secondary"], superseded: ["Eskirgan versiya", "outline"] }, ["0"]);
+const REPORT: Record<ReportStatus, [string, BadgeProps["variant"]]> = tmap({ live: ["Tayyorlanmagan", "outline"], draft: ["Qoralama", "warning"], approved: ["Tasdiqlangan", "success"], archived: ["Arxivda", "secondary"], superseded: ["Eskirgan versiya", "outline"] }, ["0"]);
 export const ACCOUNT_LABEL = Object.fromEntries(Object.entries(ACCOUNT).map(([k, [l]]) => [k, l])) as Record<AccountStatus, string>;
 export function MoneyBadge({ kind, value }: { kind: "account"; value: AccountStatus } | { kind: "obligation"; value: ObligationStatus } | { kind: "report"; value: ReportStatus }) {
   const [label, variant] = kind === "account" ? ACCOUNT[value] : kind === "obligation" ? OBLIGATION[value] : REPORT[value];
@@ -221,11 +221,12 @@ export function Money({ value, tone, className }: { value: number | null | undef
   return <span className={cn("num whitespace-nowrap", tone === "debt" && (value ?? 0) > 0 && "font-semibold text-destructive", tone === "credit" && (value ?? 0) > 0 && "text-success", tone === "muted" && "text-muted-foreground", className)}>{uzMoney(value)}</span>;
 }
 /** Integer so'm input that shows thousands separators while typing. */
-export function MoneyInput({ value, onChange, id, invalid, placeholder = "0", autoFocus, "aria-describedby": describedBy, className }: { value: number | null; onChange: (v: number | null) => void; id?: string; invalid?: boolean; placeholder?: string; autoFocus?: boolean; "aria-describedby"?: string; className?: string }) {
+/** Integer so'm. A leading minus is kept (value < 0) so forms can refuse it — "-1" never silently becomes 1. */
+export function MoneyInput({ value, onChange, id, invalid, placeholder = "0", autoFocus, "aria-describedby": describedBy, "aria-label": ariaLabel, className }: { value: number | null; onChange: (v: number | null) => void; id?: string; invalid?: boolean; placeholder?: string; autoFocus?: boolean; "aria-describedby"?: string; "aria-label"?: string; className?: string }) {
   return (
     <span className={cn("relative flex items-center", className)}>
       <Input id={id} inputMode="numeric" autoComplete="off" autoFocus={autoFocus} aria-describedby={describedBy} aria-invalid={invalid || undefined} placeholder={placeholder} className="num pr-14 text-right"
-        value={value === null ? "" : uzNumber(value)} onChange={(e) => { const digits = e.target.value.replace(/\D/g, "").slice(0, 10); onChange(digits ? Number(digits) : null); }} />
+        aria-label={ariaLabel} value={value === null ? "" : value < 0 ? `-${uzNumber(-value)}` : uzNumber(value)} onChange={(e) => { const raw = e.target.value; const neg = /^\s*[-−]/.test(raw); const digits = raw.replace(/\D/g, "").slice(0, 10); onChange(digits ? (neg ? -Number(digits) : Number(digits)) : neg ? -0 || null : null); }} />
       <span className="pointer-events-none absolute right-3 text-[13px] text-muted-foreground">{tl("so'm")}</span>
     </span>
   );
@@ -247,6 +248,8 @@ export function EmptyState({ title, text, action, icon: Icon = Inbox }: { title:
   );
 }
 export function ErrorState({ error, onRetry }: { error: ApiError | Error | null; onRetry?: () => void }) {
+  // A record outside the caller's role or branch (e.g. opened by URL): go to the role's landing page, no access-denied screen.
+  if (error && (error as ApiError).status === 403) return <Redirect to="/" replace />;
   return (
     <div role="alert" className="m-4 flex flex-wrap items-center gap-3 rounded-md bg-danger-soft px-4 py-3 text-[13px] text-destructive">
       <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden />

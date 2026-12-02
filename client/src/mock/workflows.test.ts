@@ -35,10 +35,13 @@ describe("authentication and the five roles", () => {
   });
   it("gives each role its own permissions", () => {
     expect(login("director.demo").permissions).toEqual(expect.arrayContaining(["finance.read", "accounting.approve", "users.manage", "roles.manage", "billing.manage"]));
-    expect(login("admin.demo").permissions).toEqual(expect.arrayContaining(["students.write", "payments.write", "paymentMethods.manage", "reports.branch"]));
-    expect(login("admin.demo").permissions).not.toContain("accounting.approve");
-    expect(login("manager.demo").permissions).toEqual(["students.read", "academic.read", "attendance.read", "reports.network"]);
-    expect(login("teacher.demo").permissions).toContain("attendance.write");
+    expect(login("admin.demo").permissions).toEqual(expect.arrayContaining(["students.write", "payments.write", "reports.branch", "accounting.export"]));
+    for (const p of ["accounting.approve", "payments.correct", "courses.write", "paymentMethods.manage", "settings.manage"]) expect(login("admin.demo").permissions).not.toContain(p);
+    const manager = login("manager.demo").permissions;
+    expect(manager).toEqual(expect.arrayContaining(["finance.read", "courses.write", "students.write", "enrollments.write", "attendance.read", "accounting.export", "reports.network"]));
+    for (const p of ["payments.write", "payments.correct", "attendance.write", "accounting.approve", "roles.manage"]) expect(manager).not.toContain(p);
+    expect(login("teacher.demo").permissions).toEqual(["attendance.write"]);
+    expect(login("director.demo").permissions).toContain("attendance.write");
     // Pilot: no grading or lesson content anywhere; administrators do not handle attendance.
     for (const u of ["director.demo", "manager.demo", "admin.demo", "teacher.demo"]) expect(login(u).permissions).not.toEqual(expect.arrayContaining(["grades.write"]));
     expect(login("teacher.demo").permissions).not.toContain("lessons.content");
@@ -49,25 +52,36 @@ describe("authentication and the five roles", () => {
   });
 });
 
-describe("managers and teachers never see money", () => {
-  it("strips every financial field from manager responses", () => {
+describe("managers read money but never change it; teachers never see it", () => {
+  it("lets the manager read payments, receipts, debts and balances across branches", () => {
     const m = as("manager.demo");
     const sid = m.get<Paged<StudentRow>>("/students").items[0].id;
-    const payloads = [m.get("/students", { pageSize: 200 }), m.get(`/students/${sid}`), m.get(`/students/${sid}/progress`), m.get("/enrollments"), m.get("/courses"), m.get("/groups/g-a1"),
-      m.get("/dashboards/admin"), m.get("/reports/network"), m.get("/reports/branch", { branchId: "b-yun" }), m.get("/search", { q: "sa" })];
-    payloads.forEach((p) => expect(JSON.stringify(p)).not.toMatch(MONEY));
+    const pays = m.get<PaymentsPage>("/payments", { pageSize: 500 });
+    expect(new Set(pays.items.map((p) => p.branchId)).size).toBeGreaterThan(1);
+    expect(m.get<PaymentRow>(`/payments/${pays.items[0].id}`).receiptNo).toMatch(/^KV-/);
+    expect(m.get<DebtsPage>("/debts", { pageSize: 5 }).items.length).toBeGreaterThan(0);
+    expect(m.get<StudentAccount>(`/students/${sid}/account`).obligations.length).toBeGreaterThan(0);
+    expect(m.get<Paged<StudentRow>>("/students").items.some((s) => s.account)).toBe(true);
   });
-  it("blocks every financial endpoint for the manager", () => {
+  it("blocks every money change for the manager, also as direct requests", () => {
     const m = as("manager.demo");
-    const sid = m.get<Paged<StudentRow>>("/students").items[0].id;
-    for (const path of ["/payments", "/debts", "/finance/summary", "/accounting/reports", `/students/${sid}/account`, "/billing-settings", "/payment-methods"]) expect(status(() => m.get(path))).toBe(403);
+    const p = m.get<PaymentsPage>("/payments", { status: "active", kind: "payment" }).items[0];
+    const sid = p.studentId;
     expect(status(() => m.send("POST", "/payments", { studentId: sid, amount: 1000, methodId: "pm-cash" }))).toBe(403);
+    expect(status(() => m.send("POST", "/payments", { studentId: sid, kind: "refund", amount: 1000, methodId: "pm-cash", note: "x" }))).toBe(403);
+    expect(status(() => m.send("POST", `/payments/${p.id}/void`, { reason: "x" }))).toBe(403);
+    expect(status(() => m.send("POST", `/payments/${p.id}/correct`, { amount: 1, reason: "x" }))).toBe(403);
+    expect(status(() => m.send("POST", "/adjustments", { studentId: sid, obligationId: "x", amount: 1, reason: "x" }))).toBe(403);
     expect(status(() => m.send("POST", "/accounting/reports", { month: monthsAgo(1) }))).toBe(403);
+    expect(status(() => m.send("PUT", "/billing-settings", { graceDays: 1 }))).toBe(403);
+    expect(m.get<PaymentRow>(`/payments/${p.id}`).status).toBe("active");
   });
-  it("cannot be granted financial permissions, even by the director", () => {
+  it("cannot be granted locked permissions, even by the director", () => {
     const d = as("director.demo");
-    expect(status(() => d.send("PUT", "/roles/manager", { permissions: ["students.read", "finance.read"] }))).toBe(422);
-    expect(status(() => d.send("PUT", "/roles/teacher", { permissions: ["lessons.content", "payments.write"] }))).toBe(422);
+    expect(status(() => d.send("PUT", "/roles/manager", { permissions: ["students.read", "payments.write"] }))).toBe(422);
+    expect(status(() => d.send("PUT", "/roles/manager", { permissions: ["students.read", "attendance.write"] }))).toBe(422);
+    expect(status(() => d.send("PUT", "/roles/admin", { permissions: ["students.read", "payments.correct"] }))).toBe(422);
+    expect(status(() => d.send("PUT", "/roles/teacher", { permissions: ["attendance.write", "finance.read"] }))).toBe(422);
     expect(status(() => d.send("PUT", "/roles/director", { permissions: ["finance.read"] }))).toBe(422);
   });
   it("teachers get no money fields either", () => {
@@ -173,12 +187,13 @@ describe("payments, debts and corrections", () => {
     expect(r.account).toMatchObject({ debt: 0, credit: 50_000, overdue: 0 });
     expect(admin.get<DebtsPage>("/debts", { pageSize: 500 }).items.find((x) => x.studentId === d.studentId)).toBeUndefined();
   });
-  it("only refunds up to the advance", () => {
-    const admin = as("admin.demo");
+  it("only refunds up to the advance (director); the administrator cannot refund", () => {
+    const admin = as("director.demo");
     const d = debtor(admin);
     admin.send("POST", "/payments", { studentId: d.studentId, amount: d.debt + 80_000, methodId: "pm-cash", date: today() });
     expect(status(() => admin.send("POST", "/payments", { studentId: d.studentId, kind: "refund", amount: 90_000, methodId: "pm-cash", date: today(), note: "x" }))).toBe(422);
     expect(status(() => admin.send("POST", "/payments", { studentId: d.studentId, kind: "refund", amount: 80_000, methodId: "pm-cash", date: today() }))).toBe(422); // reason required
+    expect(status(() => as("admin.demo").send("POST", "/payments", { studentId: d.studentId, kind: "refund", amount: 10_000, methodId: "pm-cash", date: today(), note: "x" }))).toBe(403);
     const r = admin.send<{ account: BalanceSummary }>("POST", "/payments", { studentId: d.studentId, kind: "refund", amount: 80_000, methodId: "pm-cash", date: today(), note: "Ortiqcha" });
     expect(r.account.credit).toBe(0);
   });
@@ -206,8 +221,9 @@ describe("payments, debts and corrections", () => {
     expect(after.payments.length).toBe(before.payments.length + 1);
     expect(after.payments[0].amount).toBe(amount);
   });
-  it("voids and corrects payments without deleting them", () => {
-    const admin = as("admin.demo");
+  it("voids and corrects payments without deleting them (director only)", () => {
+    const admin = as("director.demo");
+    expect(status(() => as("admin.demo").send("POST", `/payments/${admin.get<PaymentsPage>("/payments", { status: "active", kind: "payment", branchId: "b-chi" }).items[0].id}/void`, { reason: "x" }))).toBe(403);
     const p = admin.get<PaymentsPage>("/payments", { status: "active", kind: "payment" }).items[0];
     expect(status(() => admin.send("POST", `/payments/${p.id}/void`, { reason: "" }))).toBe(422);
     const fixed = admin.send<PaymentRow>("POST", `/payments/${p.id}/correct`, { amount: p.amount - 1000, reason: "Summa xato" });
@@ -224,7 +240,7 @@ describe("payments, debts and corrections", () => {
     expect(status(() => admin.send("PATCH", `/debts/${d.studentId}`, { debt: 0 }))).not.toBe(200);
   });
   it("reduces one month with a recorded adjustment", () => {
-    const admin = as("admin.demo");
+    const admin = as("director.demo");
     const d = debtor(admin);
     const acc = admin.get<StudentAccount>(`/students/${d.studentId}/account`);
     const ob = acc.obligations.find((o) => o.status === "overdue")!;
@@ -233,7 +249,7 @@ describe("payments, debts and corrections", () => {
     expect(admin.get<StudentAccount>(`/students/${d.studentId}/account`).debt).toBe(d.debt - 20_000);
   });
   it("changes price and discount from a date without touching earlier months", () => {
-    const admin = as("admin.demo");
+    const admin = as("director.demo");
     const e = admin.get<Enrollment[]>("/enrollments", { groupId: "g-a1b", status: "active" })[0];
     const before = admin.get<StudentAccount>(`/students/${e.studentId}/account`).obligations.filter((o) => o.enrollmentId === e.id && o.periodStart <= today()).map((o) => o.amount);
     admin.send("PATCH", `/enrollments/${e.id}/billing`, { from: today(), monthlyFee: 500_000, discount: { kind: "none" }, reason: "Yangi narx" });
@@ -289,14 +305,13 @@ describe("operational UX contracts (v2.1)", () => {
     admin.get<DebtsPage>("/debts", { filter: "today", pageSize: 500 }).items.forEach((r) => expect(r.dueToday).toBe(true));
     expect(status(() => admin.get("/debts", { filter: "due_soon" }))).toBe(200);
   });
-  it("gives the administrator dashboard its work lists, and the manager none of the money ones", () => {
+  it("gives the administrator dashboard its branch work lists; the manager reads all branches", () => {
     const a = as("admin.demo").get<AdminDashboard>("/dashboards/admin");
     expect(a.finance!.overdue.length).toBeGreaterThan(0);
     expect(a.finance!.overdue.every((r) => r.overdue > 0 && r.branchId === "b-chi")).toBe(true);
     expect(Array.isArray(a.newStudents) && Array.isArray(a.atRisk)).toBe(true);
     const m = as("manager.demo").get<AdminDashboard>("/dashboards/admin");
-    expect(m.finance).toBeUndefined();
-    expect(JSON.stringify(m)).not.toMatch(MONEY);
+    expect(new Set(m.finance!.overdue.map((r) => r.branchId)).size).toBeGreaterThan(1);
   });
   it("finds a student by phone digits typed without spaces or +998", () => {
     const admin = as("admin.demo");
@@ -321,22 +336,62 @@ describe("monthly accounting workbook", () => {
     expect(list.find((r) => r.month === monthsAgo(1))).toMatchObject({ status: "draft", automatic: true });
     expect(list.find((r) => r.month === monthsAgo(2))).toMatchObject({ status: "approved" });
   });
-  it("builds 10 sheets with IDs, totals inputs and passing reconciliation checks", () => {
+  it("builds the 6-sheet workbook from records, with passing reconciliation checks", () => {
     const d = as("director.demo");
     const r = d.send<MonthlyReport>("POST", "/accounting/reports", { month: monthsAgo(1) });
-    expect(r.sheets.map((s) => s.code)).toEqual(["01", "02", "03", "04", "05", "06", "07", "08", "09", "10"]);
-    expect(r.checks.length).toBeGreaterThanOrEqual(7);
+    expect(r.sheets.map((s) => s.code)).toEqual(["01", "02", "03", "04", "05", "06"]);
     r.checks.forEach((c) => expect(c, c.label).toMatchObject({ ok: true }));
-    const tx = r.sheets.find((s) => s.code === "05")!;
-    expect(tx.columns.map((c) => c.key)).toEqual(expect.arrayContaining(["id", "receiptNo", "studentCode", "branch", "enrollmentId", "method", "amount", "admin"]));
-    expect(tx.rows.length).toBeGreaterThan(0);
-    expect(r.sheets.find((s) => s.code === "04")!.rows.every((o) => o.obligationId && o.enrollmentId && o.studentCode)).toBe(true);
+    expect(r.sheets[0].columns.map((c) => c.key)).toEqual(["branch", "opening", "charges", "discounts", "adjustments", "received", "refunds", "expenses", "closing", "debt", "credit"]);
+    expect(r.sheets[1].columns.map((c) => c.key)).toEqual(expect.arrayContaining(["studentCode", "studentName", "branch", "course", "group", "month", "dueDate", "price", "discount", "net"]));
+    expect(r.sheets[2].columns.map((c) => c.key)).toEqual(expect.arrayContaining(["date", "receiptNo", "branch", "studentName", "allocation", "month", "amount", "method", "staff"]));
+    expect(r.sheets[3].columns.map((c) => c.key)).toEqual(expect.arrayContaining(["opening", "charges", "applied", "closing", "overdueDays", "credit"]));
+    expect(r.sheets[2].rows.length).toBeGreaterThan(0);
+    // Expenses have no source: the sheet is empty and says so; nothing is invented.
+    expect(r.sheets[5].rows).toEqual([]);
+    expect(r.sheets[5].note).toBeTruthy();
+    expect(r.totals.expenses).toBeNull();
+  });
+  it("shows a receipt split over two courses as allocations and counts it once", () => {
+    const admin = as("admin.demo"), d = as("director.demo");
+    const reg = admin.send<RegisterResult>("POST", "/students", { lastName: "TEST Kurs", firstName: "Ikki", phone: "+998 90 111 22 33",
+      enrollments: [{ groupId: "g-a1b", startDate: today() }, { groupId: "g-speak", startDate: today() }] });
+    const sid = reg.student.id;
+    const acc = admin.get<StudentAccount>(`/students/${sid}/account`);
+    const open = acc.obligations.filter((o) => o.periodStart <= today() && o.balance > 0);
+    expect(new Set(open.map((o) => o.enrollmentId)).size).toBe(2);
+    const total = open.reduce((t, o) => t + o.balance, 0);
+    const pay = admin.send<{ payment: PaymentRow; account: BalanceSummary }>("POST", "/payments", { studentId: sid, amount: total - 10_000, methodId: "pm-cash", enrollmentId: null });
+    expect(pay.account.debt).toBe(10_000);
+    // Each course keeps its own balance.
+    const after = admin.get<StudentAccount>(`/students/${sid}/account`);
+    const perCourse = after.enrollments.map((e) => after.obligations.filter((o) => o.enrollmentId === e.id && o.periodStart <= today()).reduce((t, o) => t + o.balance, 0));
+    expect(perCourse.reduce((t, x) => t + x, 0)).toBe(10_000);
+    const month = today().slice(0, 7);
+    const report = d.get<{ report: MonthlyReport }>("/accounting/monthly", { month, branchId: "b-chi" }).report;
+    const rows = report.sheets[2].rows.filter((r) => r.receiptNo === pay.payment.receiptNo);
+    expect(rows.length).toBe(2);
+    expect(rows.reduce((t, r) => t + Number(r.amount), 0)).toBe(pay.payment.amount);
+    expect(rows.filter((r) => r.receiptTotal !== null).length).toBe(1);
+    report.checks.forEach((c) => expect(c, c.label).toMatchObject({ ok: true }));
+  });
+  it("scopes the monthly workbook: administrator = own branch, manager views and exports, only the director prepares", () => {
+    const admin = as("admin.demo"), yun = as("admin2.demo"), m = as("manager.demo"), d = as("director.demo");
+    const month = monthsAgo(1);
+    const mine = admin.get<{ report: MonthlyReport }>("/accounting/monthly", { month, branchId: "b-yun" }).report; // asks for another branch: gets its own
+    expect(mine.branchId).toBe("b-chi");
+    expect(mine.sheets.every((s) => s.rows.every((r) => !("branch" in r) || r.branch === "Chilonzor"))).toBe(true);
+    expect(yun.get<{ report: MonthlyReport }>("/accounting/monthly", { month }).report.sheets[2].rows.every((r) => r.branch === "Yunusobod")).toBe(true);
+    expect(m.get<{ report: MonthlyReport }>("/accounting/monthly", { month }).report.branchId).toBeNull();
+    expect(m.get<{ report: MonthlyReport }>("/accounting/monthly", { month, branchId: "b-sam" }).report.branchId).toBe("b-sam");
+    expect(status(() => admin.send("POST", "/accounting/reports", { month }))).toBe(403);
+    expect(d.send<MonthlyReport>("POST", "/accounting/reports", { month, branchId: "b-yun" }).branchId).toBe("b-yun");
   });
   it("approves, locks the month, opens a correction version and supersedes the old one", () => {
     const d = as("director.demo"), admin = as("admin.demo");
     const month = monthsAgo(1);
     const draft = d.send<MonthlyReport>("POST", "/accounting/reports", { month });
     expect(status(() => admin.send("POST", `/accounting/reports/${draft.id}/approve`))).toBe(403);
+    expect(status(() => as("manager.demo").send("POST", `/accounting/reports/${draft.id}/approve`))).toBe(403);
     d.send("POST", `/accounting/reports/${draft.id}/approve`);
     const s = admin.get<DebtsPage>("/debts", { pageSize: 1 }).items[0];
     const inLocked = `${month}-15`;
@@ -402,7 +457,8 @@ describe("courses, groups, timetable, holidays and working hours", () => {
     const admin = as("admin.demo").get<AdminDashboard>("/dashboards/admin");
     expect(admin.conflicts.length).toBeGreaterThan(0);
     expect(admin.finance).toBeDefined();
-    expect(as("manager.demo").get<AdminDashboard>("/dashboards/admin").finance).toBeUndefined();
+    expect(as("manager.demo").get<AdminDashboard>("/dashboards/admin").finance).toBeDefined();
+    expect(as("teacher.demo").s.permissions).not.toContain("finance.read");
   });
 });
 
@@ -442,10 +498,31 @@ describe("attendance, grades and homework", () => {
     expect(dash.atRisk).toEqual([]);
     expect(admin.get<Paged<StudentRow>>("/students").items.every((s) => s.attendanceRate === null)).toBe(true);
     expect(as("manager.demo").get<Paged<StudentRow>>("/students").items.some((s) => s.attendanceRate !== null)).toBe(true);
-    expect(as("director.demo").get<LessonSheet>(`/lessons/${lesson.id}/sheet`).editable).toBe(false);
+    expect(as("director.demo").get<LessonSheet>(`/lessons/${lesson.id}/sheet`).editable).toBe(true); // the director can correct
     const m = as("manager.demo");
     expect(m.get<LessonSheet>(`/lessons/${lesson.id}/sheet`).editable).toBe(false);
     expect(status(() => m.send("PUT", `/lessons/${lesson.id}/sheet`, { records: [], topic: "", homework: "" }))).toBe(403);
+  });
+  it("opens a new roster without creating records; saving needs every student marked", () => {
+    const t = as("teacher.demo");
+    const lesson = t.get<LessonRow[]>("/lessons", { from: daysAgo(6), to: today() }).find((l) => !l.attendanceTaken && l.status !== "cancelled" && (l.date < today() || l.end <= new Date().toTimeString().slice(0, 5)));
+    if (!lesson) return;
+    const sheet = t.get<LessonSheet>(`/lessons/${lesson.id}/sheet`);
+    expect(sheet.saved).toBe(false);
+    expect(sheet.records.every((r) => r.mark === null)).toBe(true);
+    expect(t.get<LessonSheet>(`/lessons/${lesson.id}/sheet`).saved).toBe(false); // opening twice still creates nothing
+    if (sheet.records.length > 1) expect(status(() => t.send("PUT", `/lessons/${lesson.id}/sheet`, { records: sheet.records.map((r, i) => ({ ...r, mark: i ? "present" : null })) }))).toBe(422);
+    const saved = t.send<LessonSheet>("PUT", `/lessons/${lesson.id}/sheet`, { records: sheet.records.map((r) => ({ ...r, mark: "late" })) });
+    expect(saved.saved).toBe(true);
+  });
+  it("locks saved attendance for the teacher after the editing window; the director still corrects it", () => {
+    const t = as("teacher.demo"), d = as("director.demo");
+    const old = t.get<LessonRow[]>("/lessons", { from: daysAgo(40), to: daysAgo(15) }).find((l) => l.attendanceTaken)!;
+    expect(t.get<LessonSheet>(`/lessons/${old.id}/sheet`).editable).toBe(false);
+    expect(status(() => t.send("PUT", `/lessons/${old.id}/sheet`, { records: [] }))).toBe(403);
+    const sheet = d.get<LessonSheet>(`/lessons/${old.id}/sheet`);
+    expect(sheet.editable).toBe(true);
+    expect(d.send<LessonSheet>("PUT", `/lessons/${old.id}/sheet`, { records: sheet.records.map((r) => ({ ...r, mark: "excused" })) }).records.every((r) => r.mark === "excused")).toBe(true);
   });
   it("does not allow attendance for a future lesson", () => {
     const t = as("teacher.demo");
@@ -557,7 +634,8 @@ describe("sectioned reports", () => {
     expect(students.branches).toBeNull();
     expect(admin.get<{ cards: unknown[] }>("/reports/section", { section: "payments", ...q }).cards.length).toBeGreaterThan(0);
     expect(status(() => admin.get("/reports/section", { section: "attendance", ...q }))).toBe(403);
-    expect(status(() => m.get("/reports/section", { section: "payments", ...q }))).toBe(403);
+    expect(m.get<{ cards: unknown[] }>("/reports/section", { section: "payments", ...q }).cards.length).toBeGreaterThan(0);
+    expect(status(() => as("teacher.demo").get("/reports/section", { section: "payments", ...q }))).toBe(403);
     const att = m.get<{ branches: { rows: { branchId: string }[] } | null }>("/reports/section", { section: "attendance", ...q });
     expect(att.branches?.rows.length).toBeGreaterThan(1);
     const one = m.get<{ branchId: string }>("/reports/section", { section: "attendance", ...q, branchId: "b-yun" });
@@ -580,11 +658,60 @@ describe("self-service administration", () => {
     expect(d.get<{ graceDays: number }>("/billing-settings").graceDays).toBe(10);
     expect(status(() => d.send("PUT", "/billing-settings", { calendarDueDay: 31 }))).toBe(422);
     expect(status(() => admin.send("PUT", "/billing-settings", { graceDays: 1 }))).toBe(403);
-    const m = admin.send<{ id: string }>("POST", "/payment-methods", { name: "Uzum Bank" });
+    expect(status(() => admin.send("POST", "/payment-methods", { name: "Uzum Bank" }))).toBe(403);
+    const m = d.send<{ id: string }>("POST", "/payment-methods", { name: "Uzum Bank" });
     expect(admin.get<{ id: string }[]>("/payment-methods").some((x) => x.id === m.id)).toBe(true);
     d.send("POST", "/branches", { code: "NAM", name: "Namangan", workingHours: { start: "09:00", end: "19:00", days: [1, 2, 3, 4, 5] } });
     expect(status(() => d.send("POST", "/branches", { code: "nam", name: "Dup" }))).toBe(409);
     const audit = d.get<Paged<{ action: string }>>("/audit", { pageSize: 100 });
     expect(audit.items.map((a) => a.action)).toEqual(expect.arrayContaining(["user.create", "role.update", "billing.update", "payment-method.create", "branch.create"]));
+  });
+});
+
+describe("roles v2.4: branch isolation, manager prices, holidays in moves", () => {
+  it("never lets the Yunusobod administrator find, open or export a Chilonzor student", () => {
+    const chi = as("admin.demo"), yun = as("admin2.demo");
+    const s = chi.get<Paged<StudentRow>>("/students").items[0];
+    expect(status(() => yun.get(`/students/${s.id}`))).toBe(403);
+    expect(status(() => yun.get(`/students/${s.id}/account`))).toBe(403);
+    expect(yun.get<{ id: string }[]>("/search", { q: s.lastName }).some((h) => h.id === s.id)).toBe(false);
+    expect(yun.get<Paged<StudentRow>>("/students", { pageSize: 500, branchId: "b-chi" }).items.some((x) => x.id === s.id)).toBe(false);
+    const rep = yun.get<{ rows: { id?: string; studentId?: string }[] }>("/reports/section", { section: "students", from: daysAgo(400), to: today(), branchId: "b-chi" });
+    expect(JSON.stringify(rep.rows)).not.toContain(s.code);
+    expect(status(() => yun.send("POST", "/payments", { studentId: s.id, amount: 1000, methodId: "pm-cash" }))).toBe(403);
+  });
+  it("lets the manager change a course price; the administrator cannot", () => {
+    const m = as("manager.demo"), admin = as("admin.demo");
+    const c = m.get<{ id: string; monthlyFee: number }[]>("/courses")[0];
+    m.send("PATCH", `/courses/${c.id}`, { monthlyFee: c.monthlyFee + 10_000, priceFrom: today() });
+    expect(m.get<{ id: string; monthlyFee: number }[]>("/courses").find((x) => x.id === c.id)!.monthlyFee).toBe(c.monthlyFee + 10_000);
+    expect(status(() => admin.send("PATCH", `/courses/${c.id}`, { monthlyFee: 1 }))).toBe(403);
+  });
+  it("moves a weekly series across a holiday: the holiday date is closed, later weeks move", () => {
+    const d = as("director.demo");
+    const future = d.get<LessonRow[]>("/lessons", { from: today(), to: iso(new Date(Date.now() + 70 * 86400000)) }).filter((l) => l.seriesId && l.status === "scheduled" && !l.attendanceTaken && l.date > today());
+    const first = future[0];
+    const series = future.filter((l) => l.seriesId === first.seriesId).sort((a, b) => a.date.localeCompare(b.date));
+    expect(series.length).toBeGreaterThan(2);
+    const shifted = (iso_: string) => { const x = new Date(`${iso_}T00:00:00`); x.setDate(x.getDate() + 1); return iso(x); };
+    // A holiday on the day the second lesson moves to.
+    d.send("POST", "/holidays", { date: shifted(series[1].date), name: "TEST bayram", branchId: null });
+    const fresh = d.get<LessonRow[]>("/lessons", { from: today(), to: iso(new Date(Date.now() + 70 * 86400000)) }).filter((l) => l.seriesId === first.seriesId && l.status === "scheduled").sort((a, b) => a.date.localeCompare(b.date));
+    const r = d.send<{ changed: number; holidays: number }>("PATCH", `/lessons/${fresh[0].id}`, { date: shifted(fresh[0].date), scope: "following", ignoreConflicts: true });
+    expect(r.changed).toBe(fresh.length);
+    expect(r.holidays).toBe(1);
+    const moved = d.get<LessonRow[]>("/lessons", { from: today(), to: iso(new Date(Date.now() + 80 * 86400000)) }).filter((l) => fresh.some((f) => f.id === l.id));
+    expect(moved.filter((l) => l.status === "cancelled").length).toBe(1);
+    expect(moved.filter((l) => l.status === "scheduled").length).toBe(fresh.length - 1);
+  });
+  it("still names the affected date, time and resource for a real conflict", () => {
+    const d = as("director.demo");
+    const ls = d.get<LessonRow[]>("/lessons", { from: today(), to: iso(new Date(Date.now() + 14 * 86400000)) }).filter((l) => l.status === "scheduled" && l.date > today());
+    const a = ls[0], b = ls.find((l) => l.date === a.date && l.roomId !== a.roomId && l.groupId !== a.groupId && (l.start >= a.end || l.end <= a.start));
+    if (!b) return;
+    const plan = d.send<{ conflicts: { kind: string; date: string; start: string; label: string }[] }>("POST", "/lessons/plan", { lessonId: b.id, date: a.date, start: a.start, end: a.end, roomId: a.roomId, scope: "one" });
+    const c = plan.conflicts.find((x) => x.kind === "room")!;
+    expect(c).toMatchObject({ date: a.date, start: a.start });
+    expect(c.label).toContain(a.roomName);
   });
 });

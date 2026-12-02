@@ -35,6 +35,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const next = await api.auth.login(username, password);
     queryClient.clear();
     setAuthCookies(next.token, next.user.role, next.user.username);
+    // Signing in (or switching demo accounts) always starts at "/", which opens the new role's landing page —
+    // never the page the previous account had open.
+    window.history.replaceState(null, "", "/");
     setSession(next);
     return next;
   }, []);

@@ -1,74 +1,69 @@
-# Roles and permissions
+# Roles and permissions (v2.4, 2026-12-02)
 
-Source of truth: `client/src/app/permissions.ts`. The mock API (`client/src/mock/server.ts`) enforces the same matrix and scoping; **the backend must enforce it too** — frontend checks are a UI convenience, not security.
+Source of truth: `client/src/app/permissions.ts`. The mock API (`client/src/mock/server.ts`) enforces the same matrix and scoping on every request. **The backend must enforce it too.** Today the rules are enforced only at the in-browser mock boundary; frontend checks are a convenience, not security.
 
 ## The five roles
 
 | Role | Demo login | Data scope | In one sentence |
 | --- | --- | --- | --- |
-| Direktor (`director`) | `director.demo` | All branches | Sees and configures everything: money, academics, reports, settings, users, roles. |
-| Menejer (`manager`) | `manager.demo` | All branches, **no money** | Watches operations: students, teachers, groups, schedule, attendance and its reports; combined or per-branch. Read-only. |
-| Administrator (`admin`) | `admin.demo` (Chilonzor), `admin2.demo` (Yunusobod), `admin3.demo` (Samarqand) | Own branch | Registers students, enrolls, runs the timetable, takes payments, follows debts, operational and financial reports. **No attendance in the pilot.** |
-| Ustoz (`teacher`) | `teacher.demo`, `teacher2.demo` | Own lessons | **Pilot: attendance only** — today's lessons and lessons missing attendance. |
-| O'quvchi (`student`) | `student.demo` | Self | Own courses, timetable, attendance, payment history, debt and deadlines. |
+| Direktor (`director`) | `director.demo` | All branches | Everything: courses and prices, branches, staff, roles, attendance (and its correction), audit. Accepts, corrects, cancels and refunds payments. Prepares, refreshes, approves and exports the monthly accounting report. |
+| Menejer (`manager`) | `manager.demo` | All branches | Runs operations: teachers, courses (create, set prices), groups, rooms, timetables, students, enrolments. **Reads** payments, receipts, balances and debts but never changes money. Attendance is read-only. Views and exports reports and the monthly workbook; cannot prepare/approve it or manage roles. |
+| Administrator (`admin`) | `admin.demo` (Chilonzor), `admin2.demo` (Yunusobod), `admin3.demo` (Samarqand) | Own branch | Registers students, edits profiles and start dates, second course, transfer, freeze/end; branch groups, rooms and timetable; accepts full and partial payments; branch debts and the branch monthly workbook. No attendance, corrections/refunds, price editing or organisation settings. |
+| Ustoz (`teacher`) | `teacher.demo`, `teacher2.demo` | Own groups and lessons | Davomat only: weekly timetable, groups, rosters, attendance history, group summaries; marks Keldi/Kechikdi/Kelmadi/Sababli and saves. |
+| O'quvchi (`student`) | `student.demo` | Self | Read-only: next lesson, timetable, courses, materials, attendance, payments, receipts, per-course balances and due dates. |
 
-All demo passwords: `demo1234`.
+All demo passwords: `demo1234`. Landing page: Bosh sahifa (`/dashboard`) for everyone except the teacher (`/attendance`).
 
 ## Permission matrix (defaults)
 
-✓ = granted by default · 🔒 = can never be granted (business rule) · ⏸ = switched off for the pilot (`PILOT_REVOKED` in `permissions.ts`; stored grants are kept but ignored) · — = not granted, director may grant
+✓ = granted by default · 🔒 = can never be granted to this role (`ROLE_LOCKED`) · ⏸ = switched off for the pilot (`PILOT_REVOKED`) · — = not granted, the director may grant
 
 | Permission | Director | Manager | Admin | Teacher | Student |
 | --- | :-: | :-: | :-: | :-: | :-: |
-| `students.read` O'quvchilarni ko'rish | ✓ | ✓ | ✓ | — | — |
-| `students.write` Ro'yxatga olish, tahrirlash | ✓ | — | ✓ | — | — |
-| `enrollments.write` Kursga yozish, ko'chirish, muzlatish | ✓ | — | ✓ | — | — |
-| `courses.write` Kurslar va narxlar | ✓ | — | — | — | — |
-| `groups.write` Guruhlar | ✓ | — | ✓ | — | — |
-| `teachers.write` Ustozlar | ✓ | — | ✓ | — | — |
-| `rooms.write` Xonalar | ✓ | — | ✓ | — | — |
-| `lessons.write` Darslarni ko'chirish/bekor qilish | ✓ | — | ✓ | — | — |
-| `lessons.content` Mavzu, uy vazifasi | — | — | ⏸ | ⏸ | — |
-| `attendance.write` Davomat kiritish | — | — | ⏸ | ✓ | — |
-| `attendance.read` Davomat ko'rsatkichlari, jurnali, hisobotlari | ✓ | ✓ | ⏸ | — | — |
-| `grades.write` Baho | — | — | — | ⏸ | — |
+| `students.read` | ✓ | ✓ | ✓ | — | — |
+| `students.write` Ro'yxatga olish, tahrirlash | ✓ | ✓ | ✓ | 🔒 | — |
+| `enrollments.write` Kursga yozish, ko'chirish, muzlatish | ✓ | ✓ | ✓ | 🔒 | — |
+| `courses.write` Kurslar va narxlar | ✓ | ✓ | 🔒 | 🔒 | — |
+| `groups.write` / `teachers.write` / `rooms.write` / `lessons.write` | ✓ | ✓ | ✓ | 🔒 | — |
 | `academic.read` Jadval, guruhlar | ✓ | ✓ | ✓ | — | — |
-| `reports.branch` Filial operatsion hisobotlari | ✓ | — | ✓ | — | — |
-| `reports.network` Barcha filiallar o'quv hisobotlari | ✓ | ✓ | — | — | — |
-| `reports.teacher` O'z guruhlari natijalari | — | — | — | ⏸ | — |
-| `reports.self` Shaxsiy kabinet (incl. own payments) | — | — | — | — | ✓ |
-| `finance.read` To'lov, qarz, summalarni ko'rish | ✓ | 🔒 | ✓ | 🔒 | — |
+| `attendance.write` Davomat kiritish / tuzatish | ✓ | 🔒 | 🔒 | ✓ | — |
+| `attendance.read` Davomat ko'rsatkichlari va hisobotlari | ✓ | ✓ | 🔒 | — | — |
+| `reports.branch` / `reports.network` | ✓ / ✓ | — / ✓ | ✓ / 🔒 | — | — |
+| `finance.read` To'lov, qarz, kvitansiya, balanslarni ko'rish | ✓ | ✓ | ✓ | 🔒 | — |
 | `payments.write` To'lov qabul qilish | ✓ | 🔒 | ✓ | 🔒 | — |
-| `payments.correct` Tuzatish, bekor qilish, qaytarish, chegirma | ✓ | 🔒 | ✓ | 🔒 | — |
-| `paymentMethods.manage` To'lov usullari | ✓ | 🔒 | ✓ | 🔒 | — |
-| `billing.manage` To'lov qoidalari | ✓ | 🔒 | — | 🔒 | — |
-| `accounting.export` Oylik hisobot: yaratish, yuklab olish | ✓ | 🔒 | — | 🔒 | — |
-| `accounting.approve` Tasdiqlash, arxiv, tuzatish versiyasi | ✓ | 🔒 | — | 🔒 | — |
-| `users.manage` Xodimlar va kirish | ✓ (🔒 kept) | — | — | — | — |
-| `roles.manage` Rollar va huquqlar | ✓ (🔒 kept) | — | — | — | — |
-| `branches.manage` Filiallar, ish vaqti, bayramlar | ✓ | — | — | — | — |
-| `settings.manage` Umumiy sozlamalar | ✓ | — | — | — | — |
-| `audit.read` O'zgarishlar jurnali | ✓ | — | — | — | — |
+| `payments.correct` Tuzatish, bekor qilish, qaytarish, chegirma, individual narx | ✓ | 🔒 | 🔒 | 🔒 | — |
+| `paymentMethods.manage` / `billing.manage` | ✓ | 🔒 | 🔒 | 🔒 | — |
+| `accounting.export` Oylik hisobotni ko'rish va Excel | ✓ | ✓ | ✓ (own branch) | 🔒 | — |
+| `accounting.approve` Tayyorlash, yangilash, tasdiqlash, arxiv | ✓ | 🔒 | 🔒 | 🔒 | — |
+| `users.manage` / `roles.manage` | ✓ (always kept) | 🔒 | 🔒 | 🔒 | — |
+| `branches.manage` / `settings.manage` | ✓ | 🔒 | 🔒 | 🔒 | — |
+| `audit.read` | ✓ | — | 🔒 | 🔒 | — |
+| `grades.write` / `lessons.content` | ⏸ | ⏸ | ⏸ | ⏸ | — |
+| `reports.self` Shaxsiy kabinet | — | — | — | — | ✓ |
 
-## Hard rules (cannot be changed in the Roles screen)
+## Hard rules
 
-1. **Managers and teachers never get money.** `PUT /roles/manager` or `/roles/teacher` with any finance permission → 422. Even if stored, the server ignores finance permissions for these roles (`can()` filters them) and `session.permissions` omits them.
-2. **Response redaction.** For any caller without `finance.read` (except a student reading their own data), the API removes the keys `monthlyFee`, `priceHistory`, `billing`, `account`, `finance` from every response. Finance endpoints (`/payments`, `/debts`, `/finance/*`, `/accounting/*`, `/students/{id}/account`, `/billing-settings`, `/payment-methods`) return 403.
-3. The director always keeps `users.manage` and `roles.manage` (422 otherwise), so the matrix can always be repaired.
-4. Administrators are pinned to `user.branchId`: any `branchId` query that differs is ignored; writes to another branch's records → 403.
-5. Teachers see only groups where `group.teacherId = user.personId`, their lessons and those groups' students; grades only on their own lessons.
-6. Students see only their own record (`user.personId`), including `/me/account`.
-7. **Pilot restrictions** (`PILOT_REVOKED`, applied by `effectivePermissions` in the session and on every request): no grading or lesson content for anyone; administrators have no attendance (write or read); teachers have no results page. Roles without `attendance.read` (except teacher/student on their own data) get `attendanceRate*` as `null` and `missingAttendance`/`atRisk` as `[]`; lesson sheets → 403. Existing attendance and grade records are kept untouched.
+1. **Locked grants.** `PUT /roles/{role}` with a permission in `ROLE_LOCKED[role]` → 422 ("Bu huquqni ushbu rolga berib bo'lmaydi"). Stored grants are filtered again by `effectivePermissions` in the session and on every request, so old data cannot reopen them. The Roles screen shows them as locked.
+2. **Money is read-only for the manager.** Every money write (`POST /payments` incl. refunds, `/payments/{id}/void|correct`, `/adjustments`, `PATCH /enrollments/{id}/billing`, `/accounting/reports*` writes, `/billing-settings`, `/payment-methods`) → 403. The UI shows no action button at all.
+3. **Teachers never see money.** For callers without `finance.read` (except a student reading their own data) the API strips `monthlyFee`, `priceHistory`, `billing`, `account`, `finance` and returns 403 on finance endpoints.
+4. **Branch scope.** Administrators are pinned to `user.branchId`: list filters for another branch are ignored, another branch's record → 403, search never returns it, and the monthly workbook is always their own branch.
+5. **Attendance.** Teachers see only their own groups and lessons. They can edit a held lesson until `lesson.date + attendanceEditDays`; after that it is read-only. The director can always correct (audited as `attendance.correct`). Opening a roster creates no records (`mark: null`, `saved: false`); saving needs every student marked.
+6. Students see only their own record (`user.personId`).
+7. The director always keeps `users.manage` and `roles.manage`.
 
-Tests: `workflows.test.ts` → "managers and teachers never see money", "branch and role scoping". Browser: `scripts/ui-check.mjs` → manager navigation, blocked URLs and on-screen text check.
+## Unauthorized pages
+
+Navigation (desktop sidebar, phone drawer, student tab bar) shows only what the role may open. An unauthorized URL, or another branch's record (API 403), **redirects silently** to the landing page. There is no access-denied screen and no flash of content. Signing in always opens the new role's landing page, never the previous user's URL. A permitted action that is incomplete is shown disabled; an unauthorized action is not rendered.
+
+Tests: `client/src/mock/workflows.test.ts` ("managers read money but never change it", "roles v2.4: branch isolation…", attendance window). Browser: `scripts/ui-check.mjs` workflows `manager:`, `admin2 (Yunusobod)`, `teacher:`, `student:`; the screen pass flags any money action text on manager screens.
 
 ## Navigation per role
 
 | Director | Manager | Administrator | Teacher | Student |
 | --- | --- | --- | --- | --- |
-| Bosh sahifa | Bosh sahifa | Bosh sahifa | Davomat (start page) | Bosh sahifa |
-| **Moliya:** To'lovlar, Qarzdorlar, Oylik hisobot | O'quvchilar | **Kundalik ish:** O'quvchilar, To'lovlar, Qarzdorlar, Dars jadvali | | Jadval |
-| **O'quv jarayoni:** O'quvchilar, Guruhlar, Dars jadvali, Ustozlar, Hisobotlar | Guruhlar | **Boshqaruv:** Guruhlar, Yozilishlar, Ustozlar, Xonalar, Hisobotlar, Sozlamalar | | To'lovlar |
-| Sozlamalar | Dars jadvali, Ustozlar, Kurslar, Hisobotlar | | | Davomat, Kurslarim |
+| Bosh sahifa | Bosh sahifa | Bosh sahifa | Davomat (start page; tabs: Darslar, Jadval, Guruhlarim, Tarix) | Bosh sahifa |
+| **Moliya:** To'lovlar, Qarzdorlar | O'quvchilar, To'lovlar, Qarzdorlar | O'quvchilar, To'lovlar, Qarzdorlar, Dars jadvali, Guruhlar, Hisobotlar | | Jadval |
+| **O'quv jarayoni:** O'quvchilar, Guruhlar, Dars jadvali, Ustozlar, Hisobotlar | Guruhlar, Dars jadvali, Ustozlar, Kurslar, Xonalar, Hisobotlar | **Boshqaruv:** Xonalar, Ustozlar | | To'lovlar, Davomat, Kurslarim |
+| Sozlamalar | | | | |
 
-Students get a bottom tab bar on phones (first four items + "Yana" for the rest and the profile). Teachers have a single screen, so no tab bar. Items a user cannot open are hidden; a direct URL shows "Bu sahifa sizning rolingiz uchun emas".
+There is no Yozilishlar page: enrolment actions live in the student profile (`/students/:id`) and rosters under Guruhlar; `/enrollments` redirects to the student list. The monthly accounting report is the first section of Hisobotlar (`/reports?section=accounting`); `/accounting` redirects there.

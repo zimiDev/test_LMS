@@ -6,8 +6,8 @@
  * the demo behaves like the real system. This is a UI simulation, not security.
  * Business rules: docs/BUSINESS_RULES.md. Contract: docs/API_CONTRACTS.md.
  */
-import { BRANCH_PINNED, FINANCE_LOCKED, LOCKED_GRANTS, PERMISSIONS, ROLES, effectivePermissions, isFinance, type Permission, type Role } from "@/app/permissions";
-import type {
+import { BRANCH_PINNED, DEFAULT_ROLE_PERMISSIONS, LOCKED_GRANTS, PERMISSIONS, ROLES, effectivePermissions, isLocked as roleLocked, type Permission, type Role } from "@/app/permissions";
+import type { LessonSheet,
   PlanCheck,
   AdminDashboard, AdminReport, AttendanceRecord, BillingSettings, BranchReport, Conflict, ConflictKind, DebtRow, Discount, Enrollment, FinanceSummary, Group, GroupRow,
   Lesson, LessonRow, MonthlyReport, MonthlyReportSummary, NetworkReport, Paged, Payment, PaymentRow, Person, ReportCard, ReportSectionKey, SectionReport, Session, SheetColumn, SheetRow,
@@ -39,7 +39,7 @@ function getDb(): MockDb {
 /** Upgrades a stored demo database in place so existing records (attendance, grades, payments…) survive. */
 function migrate(data: MockDb): boolean {
   if (data.version === MOCK_DB_VERSION) return true;
-  if (data.version !== 3 && data.version !== 4) return false;
+  if (![3, 4, 5].includes(data.version)) return false;
   if (data.version === 3) {
     // v4 (pilot 2026-12-02): attendance reporting is its own permission; payment methods no longer require a transaction number.
     (["director", "manager"] as const).forEach((r) => { const p = data.rolePermissions[r]; if (p && !p.includes("attendance.read")) p.push("attendance.read"); });
@@ -52,6 +52,14 @@ function migrate(data: MockDb): boolean {
     const wd = isoWeekday(new Date(`${l.date}T00:00:00`));
     l.seriesId = g && g.days.includes(wd) && l.start === g.startTime ? `s-${g.id}-${wd}` : null;
   });
+  // v6 (2026-12-02, roles v2.4): managers read payments/debts and manage courses; administrators lose corrections and
+  // organization settings; teachers only take attendance; directors may correct attendance. Records are untouched.
+  if (data.version < 6) {
+    (["manager", "admin", "teacher", "student"] as const).forEach((r) => { data.rolePermissions[r] = [...DEFAULT_ROLE_PERMISSIONS[r]]; });
+    const d = data.rolePermissions.director; if (d && !d.includes("attendance.write")) d.push("attendance.write");
+    // Accounting workbook v2 (6 sheets): rebuild stored reports so every version exports the same structure.
+    data.reports.forEach((r) => Object.assign(r, buildMonthlyReport(data, r.month, r.branchId)));
+  }
   data.version = MOCK_DB_VERSION;
   try { store()?.setItem(STORAGE_KEY, JSON.stringify(data)); } catch { /* keep in memory */ }
   return true;
@@ -190,14 +198,14 @@ function teacherRow(t: MockDb["teachers"][number]): TeacherRow {
 
 // ---- schedule rules ----------------------------------------------------------------------
 const holidayOn = (date: string, branchId: string) => getDb().holidays.find((h) => h.date === date && (h.branchId === null || h.branchId === branchId));
-function assertWorkingTime(branchId: string, date: string | null, start: string, end: string) {
+function assertWorkingTime(branchId: string, date: string | null, start: string, end: string, opts: { holidays?: boolean } = {}) {
   const b = byId(getDb().branches, branchId);
   if (!b) return;
   const wh = b.workingHours;
   if (start < wh.start || end > wh.end) fail(422, tl("{0} filiali ish vaqtidan tashqarida ({1}–{2}).", b.name, wh.start, wh.end));
   if (date) {
     if (!wh.days.includes(isoWeekday(new Date(`${date}T00:00:00`)))) fail(422, tl("{0} filiali bu kuni ishlamaydi.", b.name));
-    const h = holidayOn(date, branchId);
+    const h = opts.holidays === false ? undefined : holidayOn(date, branchId);
     if (h) fail(422, tl("Bu kun bayram: {0}.", h.name));
   }
 }
@@ -361,7 +369,7 @@ function route({ method, path, query, body, token }: MockRequest): unknown {
       if (!(ROLES as readonly string[]).includes(id)) fail(404, tl("Rol topilmadi"));
       const role = id as Role;
       const perms: Permission[] = (body?.permissions ?? []).filter((p: string) => p in PERMISSIONS);
-      if (FINANCE_LOCKED.includes(role) && perms.some(isFinance)) fail(422, tl("Menejer va ustozga moliyaviy huquq berib bo'lmaydi."));
+      if (perms.some((p) => roleLocked(role, p))) fail(422, tl("Bu huquqni ushbu rolga berib bo'lmaydi (biznes qoidasi)."));
       const missing = (LOCKED_GRANTS[role] ?? []).filter((p) => !perms.includes(p));
       if (missing.length) fail(422, tl("Direktordan xodimlar va rollarni boshqarish huquqini olib bo'lmaydi."));
       data.rolePermissions[role] = perms; audit(ctx, "role.update", "role", role, perms.join(", ")); persist();
@@ -857,39 +865,51 @@ function lessonsRoute(ctx: Ctx, method: string, id: string | undefined, sub: str
   if (!visible) fail(403, tl("Bu darsga ruxsat yo'q"));
 
   if (sub === "sheet") {
-    const editableWindow = lesson!.date <= todayIso() && lesson!.date >= isoDate(addDays(new Date(), -data.settings.attendanceEditDays)) && lesson!.status !== "cancelled";
-    const editable = can(ctx, "attendance.write") && editableWindow && (!isRole(ctx, "teacher") || own) && !isRole(ctx, "student");
+    const until = isoDate(addDays(new Date(`${lesson!.date}T00:00:00`), data.settings.attendanceEditDays));
+    const held = lesson!.date <= todayIso() && lesson!.status !== "cancelled";
+    // Teachers: own lessons within the editing window. Directors: may correct any held lesson, also after the window.
+    const editable = can(ctx, "attendance.write") && held && (isRole(ctx, "director") || (isRole(ctx, "teacher") && own && todayIso() <= until));
     if (isRole(ctx, "student") || !(own || can(ctx, "attendance.read"))) fail(403, tl("Davomatni ko'rish huquqi yo'q"));
-    if (method === "GET") return sheet(lesson!, editable);
+    if (method === "GET") return sheet(lesson!, editable, isRole(ctx, "teacher") ? until : null);
     if (!editable) fail(403, lesson!.date > todayIso() ? tl("Dars hali bo'lmagan") : tl("Davomatni tahrirlash muddati o'tgan yoki ruxsat yo'q"));
     const prev = new Map((data.attendance[lesson!.id] ?? []).map((r) => [r.studentId, r]));
     const allowGrades = can(ctx, "grades.write") && own;
-    data.attendance[lesson!.id] = (body?.records ?? []).map((r: AttendanceRecord) => {
+    const roster = new Set(sheet(lesson!, false, null).students.map((x) => x.id));
+    const sent: AttendanceRecord[] = Array.isArray(body?.records) ? body.records : [];
+    if (sent.some((r) => !roster.has(r.studentId))) fail(422, tl("Ro'yxatda yo'q o'quvchi yuborildi."));
+    if (sent.length !== roster.size || sent.some((r) => !["present", "late", "absent", "excused"].includes(r.mark as string))) fail(422, tl("Har bir o'quvchini belgilang."));
+    data.attendance[lesson!.id] = sent.map((r: AttendanceRecord) => {
       const grade = allowGrades ? r.grade : prev.get(r.studentId)?.grade ?? null;
       if (grade !== null && (grade < 1 || grade > data.settings.gradeScale)) fail(422, tl("Baho 1 dan {0} gacha bo'lishi kerak", data.settings.gradeScale));
       return { studentId: r.studentId, mark: r.mark, grade: r.mark === "absent" ? null : grade, note: r.note ?? "" };
     });
     if (can(ctx, "lessons.content")) { lesson!.topic = body?.topic ?? lesson!.topic; lesson!.homework = body?.homework ?? lesson!.homework; }
     lesson!.attendanceTaken = true; lesson!.status = "done";
-    audit(ctx, "attendance.save", "lesson", lesson!.id, `${lessonRow(lesson!).groupName} ${lesson!.date}`); persist();
-    return sheet(lesson!, editable);
+    audit(ctx, prev.size ? "attendance.correct" : "attendance.save", "lesson", lesson!.id, `${lessonRow(lesson!).groupName} ${lesson!.date}`); persist();
+    return sheet(lesson!, editable, isRole(ctx, "teacher") ? until : null);
   }
   if (method === "PATCH") {
     const scheduleFields = ["date", "start", "end", "roomId", "teacherId"].filter((k) => body?.[k] !== undefined && body[k] !== (lesson as any)[k]);
-    let changed = 0;
+    let changed = 0, holidays = 0;
     if (scheduleFields.length) {
       need(ctx, "lessons.write");
       if (!inBranch(branchScope(ctx), lesson!.branchId)) fail(403, tl("Boshqa filial"));
       const plan = editPlan(lesson!, body, body?.scope === "following" ? "following" : "one");
       plan.forEach(({ next }) => {
         if (!DATE.test(next.date) || !TIME.test(next.start) || !TIME.test(next.end) || next.start >= next.end) fail(422, tl("Sana yoki vaqt noto'g'ri"));
-        assertWorkingTime(lesson!.branchId, next.date, next.start, next.end);
+        assertWorkingTime(lesson!.branchId, next.date, next.start, next.end, { holidays: false });
       });
-      const conflicts = planConflicts(plan.map((p) => p.next), new Set(plan.map((p) => p.lesson.id)));
+      // A holiday never blocks a move: that one date is closed (the lesson is cancelled there), the other weeks go ahead.
+      const closedOn = (d: string) => holidayOn(d, lesson!.branchId);
+      const conflicts = planConflicts(plan.map((p) => p.next).filter((n) => !closedOn(n.date)), new Set(plan.map((p) => p.lesson.id)));
       if (conflicts.length && !body.ignoreConflicts) fail(409, tl("Jadval to'qnashuvi: {0}", conflicts[0].label), conflicts);
       // "This lesson and future weeks" splits the series: the changed lessons get a new series id; earlier lessons keep theirs.
       const newSeries = plan.length > 1 ? nextId("s") : null;
-      plan.forEach(({ lesson: l, next }) => { Object.assign(l, pick(next, ["date", "start", "end", "roomId", "teacherId"])); if (newSeries) l.seriesId = newSeries; });
+      plan.forEach(({ lesson: l, next }) => {
+        Object.assign(l, pick(next, ["date", "start", "end", "roomId", "teacherId"])); if (newSeries) l.seriesId = newSeries;
+        const h = closedOn(l.date);
+        if (h && l.status === "scheduled") { l.status = "cancelled"; l.cancelReason = tl("Bayram: {0}", h.name); holidays += 1; }
+      });
       changed = plan.length;
       audit(ctx, "lesson.reschedule", "lesson", lesson!.id, `${lesson!.date} ${lesson!.start}${plan.length > 1 ? tl(" (+{0} keyingi hafta)", plan.length - 1) : ""}`);
     }
@@ -898,7 +918,7 @@ function lessonsRoute(ctx: Ctx, method: string, id: string | undefined, sub: str
       if (body.topic !== undefined) lesson!.topic = body.topic;
       if (body.homework !== undefined) lesson!.homework = body.homework;
     }
-    persist(); return { ...lesson!, changed };
+    persist(); return { ...lesson!, changed, holidays };
   }
   need(ctx, "lessons.write");
   if (sub === "cancel") { if (!String(body?.reason ?? "").trim()) fail(422, tl("Bekor qilish sababini yozing")); lesson!.status = "cancelled"; lesson!.cancelReason = body.reason; audit(ctx, "lesson.cancel", "lesson", lesson!.id, body.reason); persist(); return lesson; }
@@ -944,7 +964,8 @@ function plannedLessons(body: any): { planned: Lesson[]; ignore: Set<string>; gr
   if (body?.lessonId) {
     const base = byId(data.lessons, body.lessonId) ?? fail(404, tl("Dars topilmadi"));
     const plan = editPlan(base!, body, body.scope === "following" ? "following" : "one");
-    return { planned: plan.map((p) => p.next), ignore: new Set(plan.map((p) => p.lesson.id)), group: byId(data.groups, base!.groupId) };
+    // Dates that fall on a holiday are closed, not checked for conflicts.
+    return { planned: plan.map((p) => p.next).filter((n) => !holidayOn(n.date, base!.branchId)), ignore: new Set(plan.map((p) => p.lesson.id)), group: byId(data.groups, base!.groupId) };
   }
   const group = byId(data.groups, body?.groupId ?? "");
   if (!group) return { planned: [], ignore: new Set(), group };
@@ -1009,12 +1030,12 @@ function createLesson(ctx: Ctx, body: any) {
   if (conflicts.length && !body.ignoreConflicts) fail(409, tl("Jadval to'qnashuvi: {0}", conflicts[0].label), conflicts);
   data.lessons.push(l); audit(ctx, "lesson.create", "lesson", l.id, `${g!.name} ${l.date} ${l.start}`); persist(); return l;
 }
-function sheet(lesson: Lesson, editable: boolean) {
+function sheet(lesson: Lesson, editable: boolean, editableUntil: string | null): LessonSheet {
   const data = getDb();
   const ids = data.enrollments.filter((e) => e.groupId === lesson.groupId && e.startDate <= lesson.date && (e.status === "active" || (e.endDate ?? "9999") >= lesson.date) && e.status !== "frozen").map((e) => e.studentId);
   const recs = new Map((data.attendance[lesson.id] ?? []).map((r) => [r.studentId, r]));
   const students = [...new Set([...ids, ...recs.keys()])].map((sid) => byId(data.students, sid)!).filter(Boolean).map((s) => ({ id: s.id, firstName: s.firstName, lastName: s.lastName, middleName: s.middleName })).sort((a, b) => fullName(a).localeCompare(fullName(b)));
-  return { lesson: lessonRow(lesson), students, records: students.map((s) => recs.get(s.id) ?? { studentId: s.id, mark: "present" as const, grade: null, note: "" }), editable };
+  return { lesson: lessonRow(lesson), students, records: students.map((s) => recs.get(s.id) ?? { studentId: s.id, mark: null, grade: null, note: "" }), saved: recs.size > 0, editable, editableUntil };
 }
 
 // ---- money ---------------------------------------------------------------------------------------
@@ -1226,19 +1247,40 @@ const summary = ({ sheets: _s, checks: _c, ...rest }: MonthlyReport): MonthlyRep
 function accounting(ctx: Ctx, method: string, id: string | undefined, rid: string | undefined, action: string | undefined, query: any, body: any) {
   const data = getDb();
   need(ctx, "accounting.export", "accounting.approve");
+  // Administrators: their branch only. Directors and managers: one branch or all (null).
+  const scopeOf = (requested: unknown) => (BRANCH_PINNED.includes(ctx.user.role) ? ctx.user.branchId : typeof requested === "string" && requested ? requested : null);
+  const mayOpen = (r: MonthlyReport) => !BRANCH_PINNED.includes(ctx.user.role) || r.branchId === ctx.user.branchId;
+  const versionsOf = (month: string, scope: string | null) => data.reports.filter((r) => r.month === month && r.branchId === scope).sort((a, b) => b.version - a.version).map(summary);
+  if (id === "monthly" && method === "GET") {
+    const month = String(query.month ?? "");
+    if (!/^\d{4}-\d{2}$/.test(month)) fail(422, tl("Oyni tanlang"));
+    if (month > monthOf(todayIso())) fail(422, tl("Kelgusi oy uchun hisobot yo'q."));
+    const scope = scopeOf(query.branchId);
+    const latest = latestReport(month, scope);
+    const prepared = latest ? summary(latest) : null;
+    if (latest && (latest.status === "approved" || latest.status === "archived")) return { report: latest, prepared, versions: versionsOf(month, scope) };
+    const live: MonthlyReport = {
+      id: latest?.id ?? `LIVE-${month}-${scope ?? "ALL"}`, month, version: latest?.version ?? 0, status: latest ? "draft" : "live", branchId: scope,
+      generatedAt: new Date().toISOString(), generatedByName: latest?.generatedByName ?? ctx.user.fullName, automatic: latest?.automatic ?? false, approvedAt: null, approvedByName: "", archivedAt: null,
+      correctionReason: latest?.correctionReason ?? "", supersedes: latest?.supersedes ?? null, ...buildMonthlyReport(data, month, scope),
+    };
+    return { report: live, prepared, versions: versionsOf(month, scope) };
+  }
   if (id !== "reports") return fail(404, tl("Noma'lum amal"));
-  const scope = BRANCH_PINNED.includes(ctx.user.role) ? ctx.user.branchId : null;
   if (method === "GET" && !rid) {
+    const scope = scopeOf(query.branchId);
     return data.reports.filter((r) => r.branchId === scope && (!query.month || r.month === query.month)).sort((a, b) => b.month.localeCompare(a.month) || b.version - a.version).map(summary);
   }
   if (method === "GET") {
     const r = byId(data.reports, rid ?? "") ?? fail(404, tl("Hisobot topilmadi"));
-    if (r!.branchId !== scope) fail(403, tl("Ruxsat yo'q"));
+    if (!mayOpen(r!)) fail(403, tl("Ruxsat yo'q"));
     return r;
   }
+  // Preparing, refreshing, approving and correcting the final report: director only.
+  need(ctx, "accounting.approve");
   if (method === "POST" && !rid) {
-    need(ctx, "accounting.export");
     const month = String(body?.month ?? "");
+    const scope = scopeOf(body?.branchId);
     if (!/^\d{4}-\d{2}$/.test(month)) fail(422, tl("Oyni tanlang"));
     if (month > monthOf(todayIso())) fail(422, tl("Kelgusi oy uchun hisobot yaratib bo'lmaydi."));
     const latest = latestReport(month, scope);
@@ -1253,7 +1295,7 @@ function accounting(ctx: Ctx, method: string, id: string | undefined, rid: strin
     return r;
   }
   const r = byId(data.reports, rid ?? "") ?? fail(404, tl("Hisobot topilmadi"));
-  if (r!.branchId !== scope) fail(403, tl("Ruxsat yo'q"));
+  if (!mayOpen(r!)) fail(403, tl("Ruxsat yo'q"));
   return reportAction(ctx, r!, action ?? "", body);
 }
 function reportAction(ctx: Ctx, r: MonthlyReport, action: string, body: any) {
@@ -1262,6 +1304,7 @@ function reportAction(ctx: Ctx, r: MonthlyReport, action: string, body: any) {
   if (action === "approve") {
     if (r.status !== "draft") fail(422, tl("Faqat qoralamani tasdiqlash mumkin."));
     if (r.month >= monthOf(todayIso())) fail(422, tl("Oy hali tugamagan — tasdiqlash oy tugagach mumkin."));
+    Object.assign(r, buildMonthlyReport(data, r.month, r.branchId), { generatedAt: new Date().toISOString() }); // approve what the records say now
     if (!r.checksOk) fail(422, tl("Tekshiruvlar o'tmadi. Avval farqlarni tuzating va hisobotni yangilang."));
     const prev = r.supersedes ? byId(data.reports, r.supersedes) : undefined;
     if (prev) prev.status = "superseded";

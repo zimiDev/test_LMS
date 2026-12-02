@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState , useEffect } from "react";
 import { keepPreviousData } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { Download, Plus, Printer, RotateCcw } from "lucide-react";
@@ -24,7 +24,9 @@ function range(p: Period, from: string, to: string) {
 
 export default function PaymentsPage() {
   const { can, session } = useAuth();
+  const [paying, setPaying] = useState(false);
   const [s, set] = useUrlState({ q: "", period: "month", from: monthStart(), to: todayIso(), method: "", kind: "", status: "active", branch: "", page: "1", new: "", id: "" });
+  useEffect(() => { if (s.new === "1") setPaying(true); }, [s.new]);
   const q = useDebounced(s.q);
   const { from, to } = range(s.period as Period, s.from, s.to);
   const multiBranch = !session?.user.branchId;
@@ -82,7 +84,8 @@ export default function PaymentsPage() {
           {open.status === "voided" && <p className="text-[13px] text-muted-foreground">{tl("Bekor qildi:")}{" "}{open.voidedByName}, {open.voidedAt && fmt.dateTime(open.voidedAt)}{open.correctedBy && <>{" "}{tl("· o'rniga")}{" "}<button type="button" className="num font-semibold text-primary underline" onClick={() => set({ id: open.correctedBy! })}>{open.correctedBy}</button></>}</p>}
         </div> : null}
       </Drawer>
-      {can("payments.write") && <PaymentDialog open={s.new === "1"} onClose={() => set({ new: "" })} />}
+      {/* ?new=1 opens the form; after saving it is removed from the URL so a reload shows the saved payment, not a new form. */}
+      {can("payments.write") && <PaymentDialog open={paying} onSaved={() => set({ new: "" })} onClose={() => { setPaying(false); set({ new: "" }); }} />}
       <VoidDialog payment={voiding} onClose={() => setVoiding(null)} />
       <CorrectDialog payment={correcting} onClose={() => setCorrecting(null)} />
     </Page>

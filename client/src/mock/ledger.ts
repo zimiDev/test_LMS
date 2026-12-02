@@ -28,7 +28,7 @@ export function accountOf(db: MockDb, studentId: string, asOf: string): AccountR
 export function invalidateLedger() { cacheKey = ""; cache.clear(); }
 
 export function summaryOf(acc: AccountResult): BalanceSummary {
-  const { obligations: _o, ...rest } = acc;
+  const { obligations: _o, allocations: _a, ...rest } = acc;
   return rest;
 }
 

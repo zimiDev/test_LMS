@@ -86,6 +86,9 @@ An obligation is one month's charge of one enrollment. It is recomputed on every
    3. what remains is an **advance** (credit). It is shown against upcoming months but counted as paid only once they start.
 3. Balances are always `charged − paid`; there is **no endpoint that sets a balance** (`PATCH /debts` → 405). Corrections happen only through recorded transactions (§4).
 4. Partial payments and advance payments are normal payments.
+5. **Form** (`PaymentDialog`): Student → Course → Amount → Method → Save. One *Summa* field plus one *Qarz summasini qo'yish* button (the open debt of the selected course, or of all courses); no presets. Empty, 0 and negative amounts are refused ("-1" is kept as -1 and rejected, never turned into 1). Methods: Naqd pul, Plastik karta (Uzcard/Humo), Click, Payme, Bank o'tkazmasi. Date (default today) and note are folded under *Qo'shimcha*. When spreading over several courses the preview shows each allocation. After saving: receipt and remaining balance; history and debts refresh; `?new=1` is removed, so a reload keeps the payment and does not reopen the form.
+6. **Allocation records.** The billing engine records every allocation `{ paymentId, obligationId, enrollmentId, month, amount }`; refunds take the newest money first. Each course keeps its own balance.
+7. Who accepts payments: director and the branch administrator. The manager sees payments, receipts, balances and debts read-only.
 
 ## 4. Corrections (every one is a new record; nothing is deleted)
 
@@ -93,7 +96,7 @@ An obligation is one month's charge of one enrollment. It is recomputed on every
 2. **Correct** a payment: the original is voided and a replacement is created with `correctionOf` → original, `correctedBy` ← replacement. All-or-nothing.
 3. **Refund**: kind `refund`, needs a reason, only up to the current advance. To refund money that paid for a month (e.g. after termination), first reduce that month with an adjustment, which turns it into an advance.
 4. **Adjustment** of one month (write-off, goodwill): amount ≤ that month's current amount, reason required, only for months that have started.
-5. Who: `payments.correct` (default: director, administrator in own branch).
+5. Who: `payments.correct` — **director only** (v2.4). Administrators and managers cannot void, correct, refund, adjust or change an individual price.
 
 ## 5. Billing settings (Sozlamalar → To'lov qoidalari)
 
@@ -130,20 +133,21 @@ These are **not** resolved by Kingdom Education yet. Each is either a configurab
 
 ## 6. Monthly accounting report
 
-1. **Generation.** On the 1st of each month at 00:05 (backend scheduler, see API_CONTRACTS.md §Scheduler) a **draft** for the previous month is generated automatically. The mock simulates this on the first request of a month. Users with `accounting.export` can also generate or refresh a draft for any month up to the current one.
-2. **Workbook:** 10 sheets — 01 Umumiy, 02 O'quvchilar, 03 Yangi o'quvchilar, 04 Majburiyatlar, 05 Tranzaksiyalar, 06 Qarzdorlik, 07 To'lov usullari, 08 Chegirmalar, 09 Qaytarish va tuzatish, 10 Davomat. Each row carries branch code and the relevant student / enrollment / obligation / transaction IDs and the responsible administrator. Money is numeric (`#,##0`), dates are real dates (`dd.mm.yyyy`), every sheet has a frozen header, autofilter and a `SUBTOTAL(109,…)` totals row.
-3. **Reconciliation checks** (all must pass to approve):
-   - 05 transactions total = 01 net receipts;
-   - 07 by-method total = 05 total;
-   - 04 (base − discount) = 01 charged;
-   - 08 discounts = 04 discounts;
-   - 06 debt total = 01 month-end debt;
-   - opening balance + charged − adjustments − net receipts = closing balance (per branch, money attributed to the student's home branch);
-   - every transaction has receipt, method and administrator.
-4. **Approval** (`accounting.approve`): only for finished months, only when checks pass. Approval **locks the month**: no payment, void, correction, enrollment start or price version may be dated in it (409).
-5. **Correction version**: opened from the latest approved/archived version with a reason. The month unlocks while the draft exists; approving it marks the previous version `superseded`. All versions are kept.
-6. **Archive**: an approved report can be archived (no data change).
-7. Managers and teachers can never generate, open or download the report.
+1. **Where.** Hisobotlar → *Oylik hisobot* (first section, `/reports?section=accounting`): month, branch (not for administrators), *Excel yuklab olish* first, then the status, the roll-forward and the checks. Until the director prepares a report the page shows the **live** figures (status `live`, "Tayyorlanmagan").
+2. **Generation.** On the 1st of each month at 00:05 (backend scheduler) a **draft** for the previous month is generated automatically; the mock simulates it. The director can prepare/refresh a draft for any month up to the current one, for all branches or one.
+3. **Workbook v2 — one per month and scope, 6 sheets:**
+   - 01 Oylik xulosa — per branch: opening, charges, discounts, adjustments, received, refunds, expenses, closing, debt, advances.
+   - 02 Hisoblanganlar — student ID, name, branch, course, group, billing month, due date, price, discount, net.
+   - 03 To'lovlar — payment date, receipt, branch, student, course/allocation, billing month, amount, receipt total, method, staff. A receipt split over courses has one row per allocation; the receipt total is on the first row only, so it is counted once. Money kept as an advance is its own row.
+   - 04 Qarz va avanslar — per student × course: opening, charges, paid this month, closing, days overdue; the advance on the student's first row.
+   - 05 Chegirma va tuzatish — discounts, adjustments, refunds, voided and corrected payments, with the linked receipt and staff.
+   - 06 Xarajatlar — **no source in the LMS**: the sheet stays empty with a note; nothing is invented. The summary shows expenses as "manba yo'q".
+   The payment date is separate from the billing month; opening and closing balances are computed (closing = opening + charged − adjustments − received + refunds).
+4. **Scope** applies to every sheet: the director picks all branches or one; the manager views and exports any branch; the administrator only their own branch (`branchId` is pinned).
+5. **Checks** (all must pass to approve): 03 receipts = 01 received − refunds; 03 allocations = receipts (each receipt once); 02 net = 01 charged; 02 discounts = 01 discounts; 04 closing = 01 debt; 04 advances = 01 advances; the roll-forward; every payment has receipt, method and staff.
+6. **Approval** (`accounting.approve`, director only): only finished months, only when checks pass; locks the month (409 on payments, voids, corrections, enrolment starts or price versions dated in it).
+7. **Correction version**: opened from the latest approved/archived version with a reason; the month unlocks while the draft exists; approving supersedes the previous version. All versions are kept. Approved reports can be archived.
+8. Teachers and students never see the report.
 
 ## 7. Schedule, holidays and working hours
 
@@ -153,12 +157,14 @@ These are **not** resolved by Kingdom Education yet. Each is either a configurab
 4. **Recurring weekly schedule** (`PUT /groups/{id}/schedule`): group, weekdays, start, end, room; the group's own teacher. No dates: it applies from tomorrow — future lessons of the group without attendance are removed and 12 weeks are regenerated. A single date is chosen only for a one-off lesson.
 5. **Timetable lessons** come in two kinds. *Har hafta* (weekly recurring: weekday, start, end, group, teacher, room; no date) creates a series (`seriesId`) from the next occurrence for 12 weeks. *Bir martalik* (one-time) requires a calendar date and has no series.
 6. **Editing or moving a weekly lesson** asks *Faqat shu dars* (only this one) or *Shu va keyingi haftalar* (this and the later lessons of the series). Earlier lessons and any lesson that already has attendance are never changed; the changed part becomes its own series.
-7. Before saving, the form shows what is booked (room, teacher or group, with date and the other lesson) and offers free rooms or teachers for that time; saving with a conflict is only possible through the explicit *Baribir ko'chirish* override when moving.
+7. **Holidays inside a moved series** do not block the move: the lesson that lands on a holiday is moved and cancelled with reason `Bayram: <name>` (only that date is closed); the other weeks move. The move dialog has no holiday banner; the result message says how many dates fell on a holiday. Real conflicts are still reported with date, time and the booked resource.
+8. Before saving, the form shows what is booked (room, teacher or group, with date and the other lesson) and offers free rooms or teachers for that time; saving with a conflict is only possible through the explicit *Baribir ko'chirish* override when moving.
 
 ## 8. Attendance and grades
 
-1. Editable from the lesson date up to `attendanceEditDays` days later; never for future or cancelled lessons.
-2. **Pilot:** only teachers mark attendance, only on their own lessons. Administrators neither mark nor see attendance. Directors and managers read it (dashboards, lesson sheets, Hisobotlar → Davomat).
+1. Teachers can edit from the lesson date up to `attendanceEditDays` days later; after that it is read-only for them. The **director can always correct** a held lesson (audited as `attendance.correct`). Never for future or cancelled lessons.
+2. Teachers mark attendance on their own lessons; managers read it; administrators neither mark nor see it. Marks: Keldi, Kechikdi, Kelmadi, Sababli, with an optional note.
+2a. **Unsubmitted vs saved.** Opening a roster creates nothing: an unsaved lesson returns every student with `mark: null` and `saved: false` and the screen says "Davomat hali kiritilmagan". *Hammasi keldi* fills the marks; saving is enabled only when every student is marked (the server also refuses incomplete sheets, 422).
 3. **Pilot:** grading, topics, homework and materials are hidden. Grades 1…`gradeScale` stay in the data model; existing grades and homework are preserved and not changed by attendance saves.
 4. A failed save keeps the teacher's marks on screen; saving again is safe (the sheet is replaced as a whole).
 

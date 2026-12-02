@@ -138,7 +138,7 @@ export function TransferDialog({ open, onClose, enrollment }: { open: boolean; o
   const options = groups.filter((g) => enrollment && g.id !== enrollment.groupId && (scope === "same" ? g.courseId === enrollment.courseId : g.courseId !== enrollment.courseId));
   return (
     <Modal open={open && !!enrollment} onClose={onClose} title={tl("{0}ni boshqa guruhga ko'chirish", enrollment?.studentName ?? "")}
-      description={scope === "same" ? tl("Shu kursning boshqa guruhi. To'lov sharti, davomat va baholar o'zgarmaydi.") : tl("Boshqa kurs: eski yozilish ko'chirish sanasidan bir kun oldin tugaydi, yangi kurs o'z narxi bilan boshlanadi. Qarz yoki avans saqlanadi.")}
+      description={scope === "same" ? tl("Shu kursning boshqa guruhi. To'lov sharti va davomat o'zgarmaydi.") : tl("Boshqa kurs: eski yozilish ko'chirish sanasidan bir kun oldin tugaydi, yangi kurs o'z narxi bilan boshlanadi. Qarz yoki avans saqlanadi.")}
       footer={<><Button variant="outline" onClick={onClose}>{tl("Bekor qilish")}</Button><Button disabled={!groupId || m.isPending} onClick={() => m.mutate(undefined)}>{m.isPending && <Spinner />}{tl("Ko'chirish")}</Button></>}>
       <Segmented<"same" | "other"> label={tl("Qayerga")} value={scope} onChange={(v) => { setScope(v); setGroupId(null); }} options={[{ value: "same", label: tl("Shu kurs ichida") }, { value: "other", label: tl("Boshqa kursga") }]} />
       <div className="max-h-[36vh] overflow-y-auto"><GroupPicker groups={options} selected={groupId ? [groupId] : []} onToggle={setGroupId} /></div>

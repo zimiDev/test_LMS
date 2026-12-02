@@ -10,15 +10,10 @@ import { EmptyState, PageLoading } from "@/components/kit";
 import { Button } from "@/components/ui/button";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { ShieldOff } from "lucide-react";
 
 import { tl, getLang, useLang } from "@/lib/i18n";
 const LoginPage = lazy(() => import("@/features/auth/LoginPage"));
 
-function Forbidden() {
-  const [, navigate] = useLocation();
-  return <EmptyState icon={ShieldOff} title={tl("Bu sahifa sizning rolingiz uchun emas")} text={tl("Agar bu xato bo'lsa, tizim administratoriga murojaat qiling.")} action={<Button variant="outline" onClick={() => navigate("/")}>{tl("Bosh sahifaga")}</Button>} />;
-}
 function NotFound() {
   const [, navigate] = useLocation();
   return <EmptyState title={tl("Sahifa topilmadi")} action={<Button variant="outline" onClick={() => navigate("/")}>{tl("Bosh sahifaga")}</Button>} />;
@@ -34,8 +29,12 @@ function AuthenticatedApp() {
           <Route path="/"><Redirect to={home} /></Route>
           <Route path="/login"><Redirect to={home} /></Route>
           {home !== "/dashboard" && <Route path="/dashboard"><Redirect to={home} /></Route>}
+          {/* Retired screens: enrolments live in the student profile; monthly accounting lives in Hisobotlar. */}
+          <Route path="/enrollments"><Redirect to={can("students.read") ? "/students" : home} replace /></Route>
+          <Route path="/accounting"><Redirect to={can("accounting.export", "accounting.approve") ? "/reports?section=accounting" : home} replace /></Route>
           {ROUTES.map(({ path, access, component: Component }) => (
-            <Route key={path} path={path}>{(params) => (allowed(access, role, can) ? <Component params={params} /> : <Forbidden />)}</Route>
+            // A page the role may not open: silently go to its landing page (nothing restricted is rendered).
+            <Route key={path} path={path}>{(params) => (allowed(access, role, can) ? <Component params={params} /> : <Redirect to={home} replace />)}</Route>
           ))}
           <Route><NotFound /></Route>
         </Switch>

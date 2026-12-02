@@ -5,6 +5,7 @@
 import type { Permission, Role } from "@/app/permissions";
 import { http, type Query } from "./client";
 import type {
+  AccountingMonthly,
   EditScope, PlanCheck, Adjustment, AdminDashboard, AdminReport, Application, AttendanceRecord, AuditEntry, BalanceSummary, BillingMode, BillingSettings, Branch, BranchReport, Conflict, Course, CourseRow,
   DebtRow, Discount, Enrollment, EnrollmentRow, EnrollmentStatus, FinanceSummary, Group, GroupRow, Holiday, Lesson, LessonRow, LessonSheet, Material, Money, MonthlyReport,
   MonthlyReportSummary, MyAccount, NetworkReport, ReportSectionKey, SectionReport, Paged, Payment, PaymentMethod, PaymentRow, Room, RolePermissions, SearchHit, Session, Student, StudentAccount, StudentProgress,
@@ -101,7 +102,7 @@ export const api = {
   lessons: {
     list: (query?: Query) => http.get<LessonRow[]>("/lessons", query),
     create: (input: LessonInput) => http.post<Lesson>("/lessons", input),
-    update: (id: string, input: Partial<Pick<Lesson, "date" | "start" | "end" | "roomId" | "teacherId" | "topic" | "homework">> & { ignoreConflicts?: boolean; scope?: EditScope }) => http.patch<Lesson & { changed: number }>(`/lessons/${id}`, input),
+    update: (id: string, input: Partial<Pick<Lesson, "date" | "start" | "end" | "roomId" | "teacherId" | "topic" | "homework">> & { ignoreConflicts?: boolean; scope?: EditScope }) => http.patch<Lesson & { changed: number; holidays: number }>(`/lessons/${id}`, input),
     /** Weekly recurring lessons: one series per weekday, from the next occurrence, 12 weeks. */
     createSeries: (input: SeriesInput) => http.post<{ seriesIds: string[]; lessonsCreated: number }>("/lessons/series", input),
     /** Checks a planned one-time lesson, weekly series, or edit (with scope) and returns conflicts plus free rooms and teachers. */
@@ -129,9 +130,10 @@ export const api = {
     saveSettings: (input: BillingSettings) => http.put<BillingSettings>("/billing-settings", input),
   },
   accounting: {
+    monthly: (month: string, branchId?: string) => http.get<AccountingMonthly>("/accounting/monthly", { month, branchId }),
     list: (query?: Query) => http.get<MonthlyReportSummary[]>("/accounting/reports", query),
     get: (id: string) => http.get<MonthlyReport>(`/accounting/reports/${id}`),
-    generate: (month: string) => http.post<MonthlyReport>("/accounting/reports", { month }),
+    generate: (month: string, branchId?: string | null) => http.post<MonthlyReport>("/accounting/reports", { month, branchId: branchId || null }),
     approve: (id: string) => http.post<MonthlyReport>(`/accounting/reports/${id}/approve`),
     archive: (id: string) => http.post<MonthlyReport>(`/accounting/reports/${id}/archive`),
     correct: (id: string, reason: string) => http.post<MonthlyReport>(`/accounting/reports/${id}/correct`, { reason }),

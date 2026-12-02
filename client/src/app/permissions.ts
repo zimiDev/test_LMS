@@ -41,8 +41,8 @@ export const PERMISSIONS = tmap({
   "payments.correct": "To'lovni tuzatish, bekor qilish, qaytarish, chegirma",
   "paymentMethods.manage": "To'lov usullarini sozlash",
   "billing.manage": "To'lov qoidalarini sozlash",
-  "accounting.export": "Oylik buxgalteriya hisobotini yaratish va yuklab olish",
-  "accounting.approve": "Oylik hisobotni tasdiqlash va arxivlash",
+  "accounting.export": "Oylik buxgalteriya hisobotini ko'rish va Excel yuklab olish",
+  "accounting.approve": "Oylik hisobotni tayyorlash, tasdiqlash va arxivlash",
   "users.manage": "Xodimlar va kirish hisoblari",
   "roles.manage": "Rollar va huquqlarni sozlash",
   "branches.manage": "Filiallar, ish vaqti va bayramlar",
@@ -51,10 +51,24 @@ export const PERMISSIONS = tmap({
 } as const, ["students.read","students.write","enrollments.write","courses.write","groups.write","teachers.write","rooms.write","lessons.write","lessons.content","attendance.write","attendance.read","grades.write","academic.read","reports.branch","reports.network","reports.teacher","reports.self","finance.read","payments.write","payments.correct","paymentMethods.manage","billing.manage","accounting.export","accounting.approve","users.manage","roles.manage","branches.manage","settings.manage","audit.read"]);
 export type Permission = keyof typeof PERMISSIONS;
 
-/** Permissions that expose money. Never grantable to roles in FINANCE_LOCKED. */
+/** Permissions that expose money. */
 export const FINANCE_PERMISSIONS: Permission[] = ["finance.read", "payments.write", "payments.correct", "paymentMethods.manage", "billing.manage", "accounting.export", "accounting.approve"];
-/** Business rule: managers and teachers never see financial data, whatever the matrix says. */
-export const FINANCE_LOCKED: Role[] = ["manager", "teacher"];
+/**
+ * Hard role rules (v2.4, 2026-12-02) — never grantable, whatever the matrix says:
+ *  - Managers see payments, debts and reports read-only: they never accept, correct or refund money,
+ *    never change billing rules, never prepare or approve the monthly report, never mark attendance, never manage roles.
+ *  - Administrators work in their own branch: no corrections/refunds, no global course prices, no attendance,
+ *    no organization-wide settings, no final accounting approval.
+ *  - Teachers never see money.
+ */
+export const ROLE_LOCKED: Record<Role, Permission[]> = {
+  director: [],
+  manager: ["payments.write", "payments.correct", "paymentMethods.manage", "billing.manage", "accounting.approve", "attendance.write", "roles.manage", "users.manage", "settings.manage", "branches.manage"],
+  admin: ["payments.correct", "courses.write", "accounting.approve", "attendance.write", "attendance.read", "paymentMethods.manage", "billing.manage", "roles.manage", "users.manage", "settings.manage", "branches.manage", "audit.read", "reports.network"],
+  teacher: [...FINANCE_PERMISSIONS, "students.write", "enrollments.write", "courses.write", "groups.write", "teachers.write", "rooms.write", "lessons.write", "users.manage", "roles.manage", "branches.manage", "settings.manage", "audit.read"],
+  student: [],
+};
+export const isLocked = (role: Role, p: Permission) => ROLE_LOCKED[role].includes(p);
 /** The director must always be able to fix the matrix. */
 export const LOCKED_GRANTS: Partial<Record<Role, Permission[]>> = { director: ["roles.manage", "users.manage"] };
 
@@ -63,8 +77,8 @@ export const isFinance = (p: Permission) => FINANCE_PERMISSIONS.includes(p);
 /**
  * Pilot scope (2026-12-02): switched off for these roles whatever the matrix says.
  *  - Teachers only take attendance: no grades, homework/topics, materials or results screen.
- *  - Administrators do not see or take attendance.
- *  - Grading is hidden for everyone.
+ *  - Administrators do not see or take attendance (also in ROLE_LOCKED).
+ *  - Grading and lesson content editing are hidden for everyone.
  * The data (attendance, grades) is kept; removing an entry here brings the feature back.
  */
 export const PILOT_REVOKED: Record<Role, Permission[]> = {
@@ -74,31 +88,34 @@ export const PILOT_REVOKED: Record<Role, Permission[]> = {
   teacher: ["grades.write", "lessons.content", "reports.teacher"],
   student: [],
 };
-/** What a role can really do: the stored matrix minus the hard money lock and the pilot switches. */
+/** What a role can really do: the stored matrix minus the hard role rules and the pilot switches. */
 export function effectivePermissions(role: Role, stored: Permission[]): Permission[] {
-  return stored.filter((p) => !(isFinance(p) && FINANCE_LOCKED.includes(role)) && !PILOT_REVOKED[role].includes(p));
+  return stored.filter((p) => !isLocked(role, p) && !PILOT_REVOKED[role].includes(p));
 }
 
 /** Default matrix. The director can change it (Sozlamalar → Rollar va huquqlar). */
 export const DEFAULT_ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   director: [
     "students.read", "students.write", "enrollments.write", "courses.write", "groups.write", "teachers.write", "rooms.write", "lessons.write", "academic.read",
-    "attendance.read", "reports.network", "reports.branch", "finance.read", "payments.write", "payments.correct", "paymentMethods.manage", "billing.manage",
+    "attendance.read", "attendance.write", "reports.network", "reports.branch", "finance.read", "payments.write", "payments.correct", "paymentMethods.manage", "billing.manage",
     "accounting.export", "accounting.approve", "users.manage", "roles.manage", "branches.manage", "settings.manage", "audit.read",
   ],
-  manager: ["students.read", "academic.read", "attendance.read", "reports.network"],
-  admin: [
-    "students.read", "students.write", "enrollments.write", "groups.write", "teachers.write", "rooms.write", "lessons.write", "lessons.content",
-    "attendance.write", "academic.read", "reports.branch", "finance.read", "payments.write", "payments.correct", "paymentMethods.manage",
+  manager: [
+    "students.read", "students.write", "enrollments.write", "courses.write", "groups.write", "teachers.write", "rooms.write", "lessons.write", "academic.read",
+    "attendance.read", "reports.network", "finance.read", "accounting.export",
   ],
-  teacher: ["lessons.content", "attendance.write", "grades.write", "reports.teacher"],
+  admin: [
+    "students.read", "students.write", "enrollments.write", "groups.write", "teachers.write", "rooms.write", "lessons.write",
+    "academic.read", "reports.branch", "finance.read", "payments.write", "accounting.export",
+  ],
+  teacher: ["attendance.write"],
   student: ["reports.self"],
 };
 
 /** Data scope each role is limited to (applied by the API layer, shown in the UI). */
 export const ROLE_SCOPE: Record<Role, string> = tmap({
   director: "Barcha filiallar",
-  manager: "Barcha filiallar · moliyasiz",
+  manager: "Barcha filiallar",
   admin: "O'z filiali",
   teacher: "O'z guruhlari",
   student: "Faqat o'zi",
@@ -118,7 +135,6 @@ export const NAVIGATION: Record<Role, NavGroup[]> = tmap({
     { label: "Moliya", items: [
       { label: "To'lovlar", href: "/payments", icon: "wallet" },
       { label: "Qarzdorlar", href: "/debts", icon: "alert" },
-      { label: "Oylik hisobot", href: "/accounting", icon: "sheet" },
     ] },
     { label: "O'quv jarayoni", items: [
       { label: "O'quvchilar", href: "/students", icon: "users" },
@@ -133,10 +149,13 @@ export const NAVIGATION: Record<Role, NavGroup[]> = tmap({
     { items: [
       { label: "Bosh sahifa", href: "/dashboard", icon: "home" },
       { label: "O'quvchilar", href: "/students", icon: "users" },
+      { label: "To'lovlar", href: "/payments", icon: "wallet" },
+      { label: "Qarzdorlar", href: "/debts", icon: "alert" },
       { label: "Guruhlar", href: "/groups", icon: "layers" },
       { label: "Dars jadvali", href: "/timetable", icon: "calendar" },
       { label: "Ustozlar", href: "/teachers", icon: "teacher" },
       { label: "Kurslar", href: "/courses", icon: "book" },
+      { label: "Xonalar", href: "/rooms", icon: "door" },
       { label: "Hisobotlar", href: "/reports", icon: "chart" },
     ] },
   ],
@@ -152,9 +171,7 @@ export const NAVIGATION: Record<Role, NavGroup[]> = tmap({
     ] },
     { label: "Boshqaruv", items: [
       { label: "Xonalar", href: "/rooms", icon: "door" },
-      { label: "Yozilishlar", href: "/enrollments", icon: "user-plus" },
       { label: "Ustozlar", href: "/teachers", icon: "teacher" },
-      { label: "Sozlamalar", href: "/settings", icon: "settings" },
     ] },
   ],
   teacher: [

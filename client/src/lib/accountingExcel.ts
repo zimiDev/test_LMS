@@ -1,5 +1,5 @@
 /**
- * Builds the monthly accounting workbook (.xlsx) from a MonthlyReport.
+ * Builds the monthly accounting workbook (.xlsx) from a MonthlyReport (6 sheets, see mock/accounting.ts).
  * Loaded on demand (exceljs is large) — only when someone presses "Excel".
  *
  * Every sheet: title + period/version line, frozen header row, autofilter,
@@ -11,7 +11,7 @@ import { uzDate, uzMonth } from "./format";
 
 import { tl, tmap } from "@/lib/i18n";
 const PURPLE = "FF641C6C", GOLD_SOFT = "FFFBF1DC", GREY = "FFF3F3F6", OK = "FF1C7A50", BAD = "FFB3261E";
-const STATUS = tmap({ draft: "Qoralama", approved: "Tasdiqlangan", archived: "Arxivda", superseded: "Eskirgan versiya" }, ["draft","approved","archived","superseded"]);
+const STATUS = tmap({ live: "Joriy ma'lumot (tayyorlanmagan)", draft: "Qoralama", approved: "Tasdiqlangan", archived: "Arxivda", superseded: "Eskirgan versiya" }, ["live","draft","approved","archived","superseded"]);
 const FORMAT: Partial<Record<ColumnType, string>> = { money: "#,##0", int: "0", pct: '0.0"%"', date: "dd.mm.yyyy", datetime: "dd.mm.yyyy hh:mm" };
 const WIDTH: Record<ColumnType, number> = { text: 18, id: 14, money: 16, int: 11, pct: 11, date: 13, datetime: 17 };
 
@@ -34,6 +34,7 @@ export async function buildAccountingWorkbook(r: MonthlyReport, scopeLabel: stri
     ws.getCell("A1").font = { bold: true, size: 14, color: { argb: PURPLE } };
     ws.getCell("A2").value = meta;
     ws.getCell("A2").font = { size: 9, color: { argb: "FF555560" } };
+    if (sheet.note) { ws.getCell("A3").value = sheet.note; ws.getCell("A3").font = { size: 9, italic: true, color: { argb: sheet.rows.length ? "FF555560" : BAD } }; }
     const header = ws.getRow(4);
     sheet.columns.forEach((c, i) => { header.getCell(i + 1).value = c.label; });
     header.font = { bold: true, color: { argb: "FFFFFFFF" } };
@@ -73,7 +74,7 @@ export async function buildAccountingWorkbook(r: MonthlyReport, scopeLabel: stri
       ws.getCell(`A${at}`).value = tl("Tekshiruvlar (reconciliation)");
       ws.getCell(`A${at}`).font = { bold: true, size: 12, color: { argb: PURPLE } };
       at += 1;
-      ["Tekshiruv", "Kutilgan", "Haqiqiy", "Natija"].forEach((h, i) => { const c = ws.getRow(at).getCell(i === 0 ? 1 : i + 4); c.value = h; c.font = { bold: true }; });
+      [tl("Tekshiruv"), tl("Kutilgan"), tl("Haqiqiy"), tl("Natija")].forEach((h, i) => { const c = ws.getRow(at).getCell(i === 0 ? 1 : i + 4); c.value = h; c.font = { bold: true }; });
       ws.mergeCells(at, 1, at, 4);
       r.checks.forEach((c, i) => {
         const row = ws.getRow(at + 1 + i);
@@ -89,13 +90,13 @@ export async function buildAccountingWorkbook(r: MonthlyReport, scopeLabel: stri
   return wb.xlsx.writeBuffer();
 }
 
-export async function downloadAccountingWorkbook(r: MonthlyReport, scopeLabel: string) {
+export async function downloadAccountingWorkbook(r: MonthlyReport, scopeLabel: string, fileScope = "") {
   const buffer = await buildAccountingWorkbook(r, scopeLabel);
   const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `Kingdom-buxgalteriya-${r.month}-v${r.version}${r.status === "draft" ? "-qoralama" : ""}.xlsx`;
+  a.download = `Kingdom-buxgalteriya-${r.month}${fileScope ? `-${fileScope}` : ""}${r.version ? `-v${r.version}` : ""}${r.status === "draft" ? "-qoralama" : ""}.xlsx`;
   document.body.appendChild(a);
   a.click();
   a.remove();

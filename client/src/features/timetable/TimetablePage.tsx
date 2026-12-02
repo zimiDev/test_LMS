@@ -82,7 +82,9 @@ export default function TimetablePage() {
     onSuccess: (r, v) => {
       setPendingMove(null);
       if (v.undo) { toast({ title: tl("O'zgarish bekor qilindi") }); return; }
-      if (r.changed > 1) { toast({ title: tl("{0} ta dars ko'chirildi", r.changed), description: tl("{0}: shu va keyingi haftalar", v.lesson.groupName) }); return; }
+      const closed = r.holidays ? ` ${tl("{0} ta sana bayram — o'sha kuni dars o'tmaydi, qolgan haftalar ko'chirildi.", r.holidays)}` : "";
+      if (r.changed > 1) { toast({ title: tl("{0} ta dars ko'chirildi", r.changed), description: tl("{0}: shu va keyingi haftalar", v.lesson.groupName) + closed }); return; }
+      if (closed) { toast({ title: tl("Dars ko'chirildi"), description: closed.trim() }); return; }
       const before = { date: v.lesson.date, start: v.lesson.start, end: v.lesson.end, roomId: v.lesson.roomId };
       toast({ title: tl("Dars ko'chirildi"), description: `${v.lesson.groupName}: ${uzDate.weekdayFirst(v.to.date)}, ${v.to.start}–${v.to.end}`,
         action: <ToastAction altText={tl("Qaytarish")} onClick={() => move.mutate({ lesson: { ...v.lesson, ...v.to }, to: before, force: true, undo: true })}>{tl("Qaytarish")}</ToastAction> });

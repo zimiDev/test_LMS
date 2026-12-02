@@ -152,16 +152,16 @@ paths:
   /lessons/{id}:
     patch:
       tags: [schedule]
-      description: "{ date?, start?, end?, roomId?, teacherId?, scope?: one|following, ignoreConflicts? }. following = this lesson and the later lessons of the same seriesId without attendance (they get a new seriesId); earlier lessons and lessons with attendance are never changed. Returns Lesson & { changed }."
+      description: "{ date?, start?, end?, roomId?, teacherId?, scope?: one|following, ignoreConflicts? }. following = this lesson and the later lessons of the same seriesId without attendance (they get a new seriesId); earlier lessons and lessons with attendance are never changed. A moved lesson landing on a holiday is cancelled (reason Bayram: …) instead of blocking the move. Returns Lesson & { changed, holidays }."
       parameters: [{ $ref: "#/components/parameters/id" }]
-      responses: { "200": { description: "Lesson & { changed: number }" }, "409": { $ref: "#/components/responses/Error" }, "422": { $ref: "#/components/responses/Error" } }
+      responses: { "200": { description: "Lesson & { changed: number, holidays: number }" }, "409": { $ref: "#/components/responses/Error" }, "422": { $ref: "#/components/responses/Error" } }
   /lessons/{id}/cancel:
     post: { tags: [schedule], parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: Lesson } } }
   /lessons/{id}/restore:
     post: { tags: [schedule], parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: Lesson } } }
   /lessons/{id}/sheet:
-    get: { tags: [schedule], parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: LessonSheet } } }
-    put: { tags: [schedule], parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: LessonSheet }, "403": { $ref: "#/components/responses/Error" } } }
+    get: { tags: [schedule], description: "Never creates records. LessonSheet { lesson, records[] (mark null until saved), editable, saved, editableUntil }", parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: LessonSheet } } }
+    put: { tags: [schedule], description: "attendance.write: teacher on own lesson until lesson date + attendanceEditDays; director on any held lesson. Every roster student must be marked present|late|absent|excused.", parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: LessonSheet }, "403": { $ref: "#/components/responses/Error" }, "422": { $ref: "#/components/responses/Error" } } }
 
   /payments:
     get:
@@ -209,9 +209,15 @@ paths:
     get: { tags: [finance], responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/BillingSettings" } } } } } }
     put: { tags: [finance], description: billing.manage, requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/BillingSettings" } } } }, responses: { "200": { description: OK }, "422": { $ref: "#/components/responses/Error" } } }
 
+  /accounting/monthly:
+    get:
+      tags: [accounting]
+      description: "accounting.export or accounting.approve. The month's report for a scope: approved/archived snapshot, else the open draft, else a live build (status live, version 0). Administrators are pinned to their own branch."
+      parameters: [{ name: month, in: query, required: true, schema: { type: string, pattern: "^\\d{4}-\\d{2}$" } }, { $ref: "#/components/parameters/branchId" }]
+      responses: { "200": { description: "AccountingMonthly { report: MonthlyReport, prepared: boolean, versions: MonthlyReportSummary[] }" }, "403": { $ref: "#/components/responses/Error" } }
   /accounting/reports:
     get: { tags: [accounting], parameters: [{ name: month, in: query, schema: { type: string } }], responses: { "200": { description: "MonthlyReportSummary[]" } } }
-    post: { tags: [accounting], description: "accounting.export — create v1 draft or refresh the open draft", requestBody: { content: { application/json: { schema: { type: object, required: [month], properties: { month: { type: string, pattern: "^\\d{4}-\\d{2}$" } } } } } }, responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MonthlyReport" } } } }, "409": { $ref: "#/components/responses/Error" } } }
+    post: { tags: [accounting], description: "accounting.approve (director) — create v1 draft or refresh the open draft for all branches or one", requestBody: { content: { application/json: { schema: { type: object, required: [month], properties: { month: { type: string, pattern: "^\\d{4}-\\d{2}$" }, branchId: { type: string, nullable: true } } } } } }, responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MonthlyReport" } } } }, "409": { $ref: "#/components/responses/Error" } } }
   /accounting/reports/{id}:
     get: { tags: [accounting], parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MonthlyReport" } } } } } }
   /accounting/reports/{id}/approve:
@@ -413,7 +419,7 @@ components:
         id: { type: string }
         month: { type: string }
         version: { type: integer }
-        status: { type: string, enum: [draft, approved, archived, superseded] }
+        status: { type: string, enum: [live, draft, approved, archived, superseded] }
         branchId: { type: [string, "null"] }
         generatedAt: { type: string, format: date-time }
         generatedByName: { type: string }

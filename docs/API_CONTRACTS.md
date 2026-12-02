@@ -92,14 +92,15 @@ The LMS frontend is complete and runs against an in-browser mock (`client/src/mo
 ## Monthly accounting
 | Method | Path | Permission | Notes |
 | --- | --- | --- | --- |
-| GET | `/accounting/reports?month=` | `accounting.export` or `.approve` | `MonthlyReportSummary[]` newest first |
-| GET | `/accounting/reports/{id}` | same | `MonthlyReport` with `sheets[]` and `checks[]` |
-| POST | `/accounting/reports` | `accounting.export` | `{ month }` → creates v1 draft or refreshes the open draft; `409` if the month is approved |
-| POST | `/accounting/reports/{id}/approve` | `accounting.approve` | draft, finished month, all checks OK → locks the month |
+| GET | `/accounting/monthly?month=&branchId=` | `accounting.export` or `.approve` | `AccountingMonthly { report, prepared, versions }`: the approved/archived snapshot, else the open draft, else a live build (`status: "live"`, `version: 0`). Administrators always get their own branch |
+| GET | `/accounting/reports?month=` | same | `MonthlyReportSummary[]` newest first (admins: own branch) |
+| GET | `/accounting/reports/{id}` | same | `MonthlyReport` with `sheets[]` (each may carry a `note`), `checks[]`, `totals` |
+| POST | `/accounting/reports` | `accounting.approve` | `{ month, branchId? }` → creates v1 draft or refreshes the open draft; `409` if the month is approved |
+| POST | `/accounting/reports/{id}/approve` | `accounting.approve` | rebuilds the draft, then: finished month, all checks OK → locks the month |
 | POST | `/accounting/reports/{id}/archive` | `accounting.approve` | approved → archived |
 | POST | `/accounting/reports/{id}/correct` | `accounting.approve` | `{ reason }` → new draft version, month unlocked until approved |
 
-`ReportSheet { code, name, title, columns: [{ key, label, type: text\|id\|money\|date\|datetime\|int\|pct }], rows, totalKeys }` — the browser renders `.xlsx` from it (`client/src/lib/accountingExcel.ts`). The backend may additionally serve `GET /accounting/reports/{id}.xlsx` built the same way.
+`ReportSheet { code, name, title, note?, columns: [{ key, label, type: text\|id\|money\|date\|datetime\|int\|pct }], rows, totalKeys }`. Six sheets (01…06, see BUSINESS_RULES §6). `totals { opening, charged, discounts, adjustments, received, refunds, net, expenses: null, closing, debt, credit, transactions, receipts }` — `expenses` is `null` because the LMS has no expense source. The browser renders `.xlsx` (`client/src/lib/accountingExcel.ts`); the backend may also serve `GET /accounting/reports/{id}.xlsx`.
 
 ### Scheduler (backend job, not in the frontend)
 
@@ -122,9 +123,9 @@ Persistence requirements: reports are immutable snapshots once approved (store t
 | POST | `/lessons` | one-time lesson: `{ groupId, date (required), start, end, roomId, teacherId? }` → `Lesson` with `seriesId: null`. `422` outside working hours, on a holiday or without a date; `409` with `details: Conflict[]` unless `ignoreConflicts` |
 | POST | `/lessons/series` | `lessons.write` — weekly recurring: `{ groupId, weekdays[1..7], start, end, teacherId, roomId, ignoreConflicts? }`, no dates. One series per weekday from its next occurrence, 12 weeks, skipping holidays and closed days → `{ seriesIds, lessonsCreated }`; `409` with `details: Conflict[]` |
 | POST | `/lessons/plan` | dry run for the form: `{ groupId?, lessonId?, scope?, date? \| weekdays?, start, end, roomId?, teacherId? }` → `PlanCheck { conflicts, lessons, freeRooms[], freeTeachers[] }` (free rooms/teachers only when the room/teacher is booked) |
-| PATCH | `/lessons/{id}` | `{ date?, start?, end?, roomId?, teacherId?, scope?: "one" \| "following", ignoreConflicts? }` → `Lesson & { changed }`. `following` changes this lesson and the later lessons of its `seriesId` that have no attendance (a date change shifts them by the same days) and gives them a new `seriesId`; earlier lessons and lessons with attendance are never touched. `422`/`409` as above |
+| PATCH | `/lessons/{id}` | `{ date?, start?, end?, roomId?, teacherId?, scope?: "one" \| "following", ignoreConflicts? }` → `Lesson & { changed, holidays }`. A moved lesson that lands on a holiday is cancelled (reason `Bayram: …`) instead of blocking; `holidays` counts them. `following` changes this lesson and the later lessons of its `seriesId` that have no attendance (a date change shifts them by the same days) and gives them a new `seriesId`; earlier lessons and lessons with attendance are never touched. `422`/`409` as above |
 | POST | `/lessons/{id}/cancel`, `/lessons/{id}/restore`, `/lessons/check` | |
-| GET, PUT | `/lessons/{id}/sheet` | GET: own lesson (teacher) or `attendance.read`; PUT: `attendance.write` on own lesson, window lesson date … + `attendanceEditDays`. Pilot: grades, topic and homework in the body are ignored (no `grades.write`/`lessons.content`); existing values are kept |
+| GET, PUT | `/lessons/{id}/sheet` | GET: own lesson (teacher) or `attendance.read` → `LessonSheet { lesson, records: SheetRecord[] (mark null until saved), editable, saved, editableUntil }`; GET never creates records. PUT: `attendance.write` — teacher on own lesson until lesson date + `attendanceEditDays`, director any held lesson; every roster student must be marked (422). Pilot: grades, topic and homework in the body are ignored (no `grades.write`/`lessons.content`); existing values are kept |
 
 ## Dashboards and reports
 | Method | Path | Permission | Shape |

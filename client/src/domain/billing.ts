@@ -108,7 +108,9 @@ export function obligationsFor(e: Enrollment & { billing: EnrollmentBilling }, s
 }
 
 // ---- allocation & account ------------------------------------------------------------------
-export type AccountResult = BalanceSummary & { obligations: Obligation[] };
+/** Money of one payment applied to one obligation (a split receipt has several). */
+export type Allocation = { paymentId: string; obligationId: string; enrollmentId: string; month: string; amount: Money };
+export type AccountResult = BalanceSummary & { obligations: Obligation[]; allocations: Allocation[] };
 
 /**
  * Applies adjustments and allocates payments to obligations, then summarises.
@@ -134,36 +136,49 @@ export function computeAccount(drafts: Obligation[], payments: Payment[], adjust
   const started = obs.filter((o) => o.periodStart <= asOf && o.status !== "frozen");
   const upcoming = obs.filter((o) => o.periodStart > asOf && o.status !== "frozen");
   const order: typeof obs = []; // allocation order, for LIFO reversal on refunds
-  let pool = 0;
-  const fill = (targets: typeof obs, money: number, date: string) => {
+  const allocations: Allocation[] = [];
+  /** Unapplied money (the advance), kept per source payment so every applied amount can be traced to its receipt. */
+  let pool: { paymentId: string; amount: number }[] = [];
+  const poolTotal = () => pool.reduce((t, x) => t + x.amount, 0);
+  const fill = (targets: typeof obs, sources: { paymentId: string; amount: number }[], date: string) => {
     for (const o of targets) {
-      if (money <= 0) break;
-      const take = Math.min(o.balance, money);
-      if (take <= 0) continue;
-      o.paidAmount += take; o.balance -= take; money -= take;
-      if (o.balance === 0) o.paidAt = date;
-      order.push(o);
+      for (const src of sources) {
+        if (o.balance <= 0) break;
+        const take = Math.min(o.balance, src.amount);
+        if (take <= 0) continue;
+        o.paidAmount += take; o.balance -= take; src.amount -= take;
+        if (o.balance === 0) o.paidAt = date;
+        order.push(o);
+        const last = allocations[allocations.length - 1];
+        if (last && last.paymentId === src.paymentId && last.obligationId === o.id) last.amount += take;
+        else allocations.push({ paymentId: src.paymentId, obligationId: o.id, enrollmentId: o.enrollmentId, month: o.month, amount: take });
+      }
     }
-    return money;
+    return sources.filter((x) => x.amount > 0);
   };
   const live = payments.filter((p) => p.status === "active" && p.date <= asOf).sort((a, b) => (a.date + a.createdAt).localeCompare(b.date + b.createdAt));
   for (const p of live) {
     if (p.kind === "payment") {
-      let money = p.amount + pool; pool = 0;
+      let money = [...pool, { paymentId: p.id, amount: p.amount }]; pool = [];
       if (p.enrollmentId) money = fill(started.filter((o) => o.enrollmentId === p.enrollmentId), money, p.date);
       pool = fill(started, money, p.date);
     } else {
       let need = p.amount;
-      const fromPool = Math.min(pool, need); pool -= fromPool; need -= fromPool;
+      // A refund takes the newest advance first.
+      for (let i = pool.length - 1; i >= 0 && need > 0; i -= 1) { const back = Math.min(pool[i].amount, need); pool[i].amount -= back; need -= back; }
+      pool = pool.filter((x) => x.amount > 0);
       while (need > 0 && order.length) {
         const o = order[order.length - 1];
         const back = Math.min(o.paidAmount, need);
         o.paidAmount -= back; o.balance += back; o.paidAt = null; need -= back;
+        // The reopened money no longer belongs to the obligation: take it off its newest allocations.
+        let undo = back;
+        for (let i = allocations.length - 1; i >= 0 && undo > 0; i -= 1) { const x = allocations[i]; if (x.obligationId !== o.id) continue; const t = Math.min(x.amount, undo); x.amount -= t; undo -= t; }
         if (o.paidAmount === 0) order.pop();
       }
     }
   }
-  const credit = pool;
+  const credit = poolTotal();
   // Show the advance against upcoming months (display only).
   let advance = credit;
   for (const o of upcoming) { const take = Math.min(o.balance, advance); o.paidAmount += take; o.balance -= take; advance -= take; }
@@ -188,6 +203,7 @@ export function computeAccount(drafts: Obligation[], payments: Payment[], adjust
   const dueSoon = !!next && diffDays(next.dueDate, asOf) <= s.dueSoonDays && !(next.status === "upcoming" && credit >= next.amount);
   return {
     obligations: obs,
+    allocations: allocations.filter((x) => x.amount > 0),
     charged, paid, debt, credit, overdue,
     overdueDays: firstLate ? diffDays(asOf, firstLate.deadline) : 0,
     debtStartDate: firstLate ? addDaysIso(firstLate.deadline, 1) : null,

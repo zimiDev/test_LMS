@@ -182,7 +182,16 @@ export interface LessonRow extends Lesson { groupName: string; courseName: strin
 
 export type AttendanceMark = "present" | "late" | "absent" | "excused";
 export interface AttendanceRecord { studentId: ID; mark: AttendanceMark; grade: number | null; note: string }
-export interface LessonSheet { lesson: LessonRow; students: (Person & { id: ID })[]; records: AttendanceRecord[]; editable: boolean }
+/** A roster line: mark is null until attendance is saved (opening a roster never creates records). */
+export interface SheetRecord extends Omit<AttendanceRecord, "mark"> { mark: AttendanceMark | null }
+export interface LessonSheet {
+  lesson: LessonRow; students: (Person & { id: ID })[]; records: SheetRecord[];
+  /** true once attendance was saved for this lesson. */
+  saved: boolean;
+  editable: boolean;
+  /** Last day a teacher may still change saved attendance (null when it does not apply). Directors can correct later. */
+  editableUntil: string | null;
+}
 
 export type ConflictKind = "teacher" | "room" | "group";
 /** `date`/`start`/`end` identify the conflicting lesson so forms can show it. */
@@ -351,9 +360,10 @@ export interface FinanceSummary {
 export type ColumnType = "text" | "id" | "money" | "date" | "int" | "pct" | "datetime";
 export interface SheetColumn { key: string; label: string; type: ColumnType; width?: number; /** Screen only: the cell links to the record whose id is in `${link}Id` (e.g. studentId). */ link?: "student" | "group" }
 export type SheetRow = Record<string, string | number | null>;
-export interface ReportSheet { code: string; name: string; title: string; columns: SheetColumn[]; rows: SheetRow[]; /** Keys summed in the totals row. */ totalKeys: string[] }
+export interface ReportSheet { code: string; name: string; title: string; columns: SheetColumn[]; rows: SheetRow[]; /** Keys summed in the totals row. */ totalKeys: string[]; /** Shown under the title, e.g. "no source records". */ note?: string }
 export interface ReconciliationCheck { id: string; label: string; expected: Money; actual: Money; ok: boolean }
-export type ReportStatus = "draft" | "approved" | "archived" | "superseded";
+/** live = built from current records, not prepared yet (version 0). */
+export type ReportStatus = "live" | "draft" | "approved" | "archived" | "superseded";
 export interface MonthlyReportSummary {
   id: ID;
   month: string;
@@ -370,9 +380,12 @@ export interface MonthlyReportSummary {
   correctionReason: string;
   supersedes: ID | null;
   checksOk: boolean;
-  totals: { received: Money; charged: Money; debt: Money; refunds: Money; discounts: Money; transactions: number };
+  /** Month totals for the scope. expenses = null: no expense records exist in the LMS (shown as unavailable). */
+  totals: { opening: Money; charged: Money; discounts: Money; adjustments: Money; received: Money; refunds: Money; net: Money; expenses: Money | null; closing: Money; debt: Money; credit: Money; transactions: number; receipts: number };
 }
 export interface MonthlyReport extends MonthlyReportSummary { checks: ReconciliationCheck[]; sheets: ReportSheet[] }
+/** GET /accounting/monthly: the month's workbook for one scope. Approved/archived → the frozen version; otherwise current records (with the draft's version, if prepared). */
+export interface AccountingMonthly { report: MonthlyReport; prepared: MonthlyReportSummary | null; versions: MonthlyReportSummary[] }
 
 export type RolePermissions = Record<Role, Permission[]>;
 

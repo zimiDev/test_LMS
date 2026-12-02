@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Lock } from "lucide-react";
 import { api } from "@/api/endpoints";
 import { useApi, useApiMutation } from "@/api/hooks";
-import { DEFAULT_ROLE_PERMISSIONS, FINANCE_LOCKED, LOCKED_GRANTS, PERMISSIONS, ROLE_LABEL, ROLE_SCOPE, ROLES, isFinance, type Permission, type Role } from "@/app/permissions";
+import { DEFAULT_ROLE_PERMISSIONS, LOCKED_GRANTS, PERMISSIONS, ROLE_LABEL, ROLE_SCOPE, ROLES, isLocked, type Permission, type Role } from "@/app/permissions";
 import { ErrorState, Page, PageHeader, PageLoading, Panel } from "@/components/kit";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -24,7 +24,7 @@ export default function RolesPage() {
   if (!draft || !roles.data) return <PageLoading />;
   const toggle = (role: Role, p: Permission) => setDraft((d) => ({ ...d!, [role]: d![role].includes(p) ? d![role].filter((x) => x !== p) : [...d![role], p] }));
   const changed = (role: Role) => [...draft[role]].sort().join() !== [...roles.data![role]].sort().join();
-  const locked = (role: Role, p: Permission) => (FINANCE_LOCKED.includes(role) && isFinance(p) ? tl("Menejer va ustoz moliyani ko'rmaydi (qoida)") : LOCKED_GRANTS[role]?.includes(p) ? tl("Direktordan olib bo'lmaydi") : null);
+  const locked = (role: Role, p: Permission) => (isLocked(role, p) ? tl("Bu rol uchun biznes qoidasi bilan yopilgan") : LOCKED_GRANTS[role]?.includes(p) ? tl("Direktordan olib bo'lmaydi") : null);
   return (
     <Page>
       <PageHeader back={{ href: "/settings", label: tl("Sozlamalar") }} title={tl("Rollar va huquqlar")} subtitle={tl("Har bir rol nimani ko'rishi va qilishi mumkin. O'zgarish foydalanuvchi keyingi safar kirganda kuchga kiradi.")} />
@@ -39,7 +39,7 @@ export default function RolesPage() {
                   const lock = locked(role, p);
                   return (
                     <label key={p} className="flex items-center gap-3 rounded-md px-2 py-1.5 text-[13px] hover:bg-muted" title={lock ?? undefined}>
-                      <Checkbox checked={draft[role].includes(p) && !(FINANCE_LOCKED.includes(role) && isFinance(p))} onCheckedChange={() => toggle(role, p)} disabled={!!lock} />
+                      <Checkbox checked={draft[role].includes(p) && !isLocked(role, p)} onCheckedChange={() => toggle(role, p)} disabled={!!lock} />
                       <span className="flex-1">{PERMISSIONS[p]}</span>
                       {lock ? <Lock className="h-3.5 w-3.5 text-muted-foreground" aria-label={lock} /> : DEFAULT_ROLE_PERMISSIONS[role].includes(p) && <span className="text-[11px] text-muted-foreground">{tl("standart")}</span>}
                     </label>

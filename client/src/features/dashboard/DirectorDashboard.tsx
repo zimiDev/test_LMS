@@ -21,7 +21,7 @@ export default function DirectorDashboard() {
   return (
     <Page>
       <PageHeader title={tl("Bosh sahifa")} subtitle={tl("Barcha filiallar · {0}", fmt.dayLong(todayIso()))}
-        actions={<><Button asChild variant="outline"><Link href="/accounting"><FileSpreadsheet />{tl("Oylik hisobot")}</Link></Button><Button asChild><Link href="/payments"><Wallet />{tl("To'lovlar")}</Link></Button></>} />
+        actions={<><Button asChild variant="outline"><Link href="/reports?section=accounting"><FileSpreadsheet />{tl("Oylik hisobot")}</Link></Button><Button asChild><Link href="/payments"><Wallet />{tl("To'lovlar")}</Link></Button></>} />
       {fin.error ? <ErrorState error={fin.error} onRetry={() => fin.refetch()} /> : (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <Stat label={tl("Tushum · {0}", f ? fmt.month(f.month) : "")}>{f ? fmt.amount(f.received) : "…"}</Stat>
