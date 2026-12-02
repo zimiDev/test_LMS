@@ -15,8 +15,6 @@ export default function StudentDashboard() {
   const next = lessons.data?.find((l) => l.date > today || l.end > now);
   const p = progress.data;
   const att = p ? p.courses.map((c) => c.attendanceRate).filter((x): x is number => x !== null) : [];
-  const grades = p ? p.courses.map((c) => c.averageGrade).filter((x): x is number => x !== null) : [];
-  const due = p?.homework.filter((h) => h.due >= today).slice(0, 4) ?? [];
 
   return (
     <Page className="max-w-3xl">
@@ -47,19 +45,11 @@ export default function StudentDashboard() {
               </span>
             )}
           </Link>
-          <div className="grid grid-cols-2 gap-3">
-            <Kpi label="Davomat" value={p ? fmt.pct(att.length ? Math.round(att.reduce((a, b) => a + b, 0) / att.length) : null) : "…"} href="/my/attendance" />
-            <Kpi label="O'rtacha baho" value={p ? fmt.grade(grades.length ? Math.round((grades.reduce((a, b) => a + b, 0) / grades.length) * 10) / 10 : null) : "…"} href="/my/progress" />
-          </div>
-          <Panel title="Uy vazifalari" actions={<Link href="/my/homework" className="text-[13px] font-semibold text-primary">Barchasi</Link>}>
-            {!p ? <div className="p-4"><Skeleton /></div> : due.length ? (
-              <ul className="divide-y text-[13px]">{due.map((h) => <li key={h.lessonId} className="px-4 py-3"><b>{h.courseName}</b> · <span className="text-muted-foreground">{fmt.date(h.due)} gacha</span><br />{h.text}</li>)}</ul>
-            ) : <EmptyState title="Bajarilishi kerak uy vazifasi yo'q" />}
-          </Panel>
-          <Panel title="Kurslarim" actions={<Link href="/my/courses" className="text-[13px] font-semibold text-primary">Materiallar</Link>}>
+          <Kpi label="Davomat" value={p ? fmt.pct(att.length ? Math.round(att.reduce((a, b) => a + b, 0) / att.length) : null) : "…"} href="/my/attendance" />
+          <Panel title="Kurslarim" actions={<Link href="/my/courses" className="text-[13px] font-semibold text-primary">Batafsil</Link>}>
             {!p ? <div className="p-4"><Skeleton /></div> : (
               <ul className="divide-y text-[13px]">{p.courses.filter((c) => c.enrollment.status !== "terminated").map((c) => (
-                <li key={c.enrollment.id} className="flex items-center justify-between gap-2 px-4 py-3"><span><b>{c.courseName}</b><br /><span className="text-muted-foreground">{c.groupName} · {c.teacherName}</span></span><span className="num text-right">{fmt.grade(c.averageGrade)}<br /><span className="text-xs text-muted-foreground">{fmt.pct(c.attendanceRate)}</span></span></li>
+                <li key={c.enrollment.id} className="flex items-center justify-between gap-2 px-4 py-3"><span><b>{c.courseName}</b><br /><span className="text-muted-foreground">{c.groupName} · {c.teacherName}</span></span><span className="num text-right text-xs text-muted-foreground">davomat {fmt.pct(c.attendanceRate)}</span></li>
               ))}</ul>
             )}
           </Panel>

@@ -26,8 +26,8 @@ import { BillingFields, GroupPicker, draftFor, draftInvalid, firstDue, toInput, 
 
 type Person = { lastName: string; firstName: string; middleName: string; birthDate: string; phone: string; guardianName: string; guardianPhone: string; notes: string };
 const EMPTY: Person = { lastName: "", firstName: "", middleName: "", birthDate: "", phone: "", guardianName: "", guardianPhone: "", notes: "" };
-type Pay = { on: boolean; amount: number | null; methodId: string; reference: string; date: string; target: string };
-const NO_PAY: Pay = { on: false, amount: null, methodId: "", reference: "", date: todayIso(), target: "" };
+type Pay = { on: boolean; amount: number | null; methodId: string; date: string; target: string };
+const NO_PAY: Pay = { on: false, amount: null, methodId: "", date: todayIso(), target: "" };
 
 function Section({ letter, title, hint, children }: { letter: string; title: string; hint?: string; children: React.ReactNode }) {
   return (
@@ -76,7 +76,6 @@ export function RegisterDrawer({ open, onClose, onOpenStudent, prefill }: { open
     drafts: drafts.some((d) => draftInvalid(d, money)) ? "Tanlangan kurs ma'lumotlarini to'ldiring" : null,
     payAmount: pay.on && !pay.amount ? "Summani kiriting" : null,
     payMethod: pay.on && !pay.methodId ? "To'lov usulini tanlang" : null,
-    payRef: pay.on && method?.needsReference && !pay.reference.trim() ? "Chek raqamini kiriting" : null,
     payDate: pay.on && pay.date > todayIso() ? "Kelgusi sana bo'lmaydi" : null,
   };
   const m = useApiMutation((input: RegisterInput) => api.students.register(input), {
@@ -89,7 +88,7 @@ export function RegisterDrawer({ open, onClose, onOpenStudent, prefill }: { open
     if (Object.values(errors).some(Boolean)) { if (errors.payDate) setExtra(true); return; }
     m.mutate({
       ...p, birthDate: p.birthDate || null, branchId, enrollments: drafts.map((d) => toInput(d, money)), applicationId: prefill?.applicationId, allowDuplicate: allowDupe || undefined,
-      firstPayment: pay.on && pay.amount ? { amount: pay.amount, methodId: pay.methodId, date: pay.date, reference: pay.reference, enrollmentIndex: pay.target === "" ? null : Number(pay.target) } : null,
+      firstPayment: pay.on && pay.amount ? { amount: pay.amount, methodId: pay.methodId, date: pay.date, enrollmentIndex: pay.target === "" ? null : Number(pay.target) } : null,
     });
   };
   const toggleGroup = (id: string) => setDrafts((list) => {
@@ -201,7 +200,6 @@ export function RegisterDrawer({ open, onClose, onOpenStudent, prefill }: { open
                     {drafts.length > 1 && <Field label="Qaysi kurs uchun"><FilterSelect label="Qaysi kurs uchun" className="w-full" value={pay.target} onChange={(v) => setPay((x) => ({ ...x, target: v }))} allLabel="Avtomatik" options={drafts.map((d, i) => ({ value: String(i), label: groupOf(d.groupId)?.name ?? d.groupId }))} /></Field>}
                   </div>
                   <Field label="To'lov usuli" required group error={err("payMethod")}><MethodPicker value={pay.methodId} onChange={(id) => setPay((x) => ({ ...x, methodId: id }))} /></Field>
-                  {method?.needsReference && <Field label="Chek / tranzaksiya raqami" required error={err("payRef")}><Input value={pay.reference} onChange={(e) => setPay((x) => ({ ...x, reference: e.target.value }))} /></Field>}
                 </div>
               )}
             </Section>

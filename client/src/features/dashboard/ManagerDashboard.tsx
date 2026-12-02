@@ -1,4 +1,7 @@
-/** Manager: operations across all branches — no money anywhere on this screen or its API calls. */
+/**
+ * Manager: operations across all branches — combined numbers by default, one branch with the filter.
+ * No money anywhere on this screen or its API calls.
+ */
 import { Link, useLocation } from "wouter";
 import { AlertTriangle, ClipboardCheck } from "lucide-react";
 import type { LessonRow } from "@/api/contracts";
@@ -16,6 +19,9 @@ export default function ManagerDashboard() {
   const net = useApi(["reports", "network"], () => api.reports.network());
   const ops = useApi(["dashboards", "admin", s.branch], () => api.dashboards.admin({ branchId: s.branch }), { refetchInterval: 60_000 });
   const branchName = (id: string) => branches.find((b) => b.id === id)?.name ?? "";
+  const one = s.branch ? net.data?.branches.find((b) => b.branchId === s.branch) : undefined;
+  const students = s.branch ? one?.activeStudents : net.data?.totals.activeStudents;
+  const attendance = s.branch ? one?.attendanceRate : net.data?.totals.attendanceRate;
   const columns: Column<LessonRow>[] = [
     { key: "t", header: "Vaqt", cell: (l) => <span className="num font-semibold">{l.start}–{l.end}</span> },
     { key: "g", header: "Dars", cell: (l) => <span><b>{l.courseName}</b><br /><span className="text-muted-foreground">{l.groupName}{!s.branch && ` · ${branchName(l.branchId)}`}</span></span> },
@@ -25,23 +31,29 @@ export default function ManagerDashboard() {
   ];
   return (
     <Page>
-      <PageHeader title="Bosh sahifa" subtitle={`Barcha filiallar · ${fmt.dayLong(todayIso())}`} actions={<Button asChild variant="outline"><Link href="/reports">Hisobotlar</Link></Button>} />
+      <PageHeader title="Bosh sahifa" subtitle={`${s.branch ? `${branchName(s.branch)} filiali` : "Barcha filiallar"} · ${fmt.dayLong(todayIso())}`}
+        actions={<>
+          <FilterSelect label="Filial" value={s.branch} onChange={(v) => set({ branch: v })} allLabel="Barcha filiallar" options={branches.map((b) => ({ value: b.id, label: b.name }))} />
+          <Button asChild variant="outline"><Link href={s.branch ? `/reports?branch=${s.branch}` : "/reports"}>Hisobotlar</Link></Button>
+        </>} />
       {net.error ? <ErrorState error={net.error} onRetry={() => net.refetch()} /> : (
         <KpiRow>
-          <Kpi label="Faol o'quvchilar" value={net.data?.totals.activeStudents ?? "…"} href="/students" />
-          <Kpi label="Davomat (30 kun)" value={fmt.pct(net.data?.totals.attendanceRate)} />
-          <Kpi label="Bugungi darslar" value={ops.data?.todayLessons.length ?? "…"} href="/timetable" />
+          <Kpi label="Faol o'quvchilar" value={students ?? "…"} href={s.branch ? `/students?branch=${s.branch}` : "/students"} />
+          <Kpi label="Davomat (30 kun)" value={net.data ? fmt.pct(attendance) : "…"} />
+          <Kpi label="Bugungi darslar" value={ops.data?.todayLessons.length ?? "…"} href={s.branch ? `/timetable?branch=${s.branch}` : "/timetable"} />
           <Kpi label="Davomat kiritilmagan" value={ops.data?.missingAttendance.length ?? "…"} tone={ops.data?.missingAttendance.length ? "warning" : undefined} />
         </KpiRow>
       )}
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
         <div className="flex min-w-0 flex-col gap-5">
-          <Panel title="Bugungi darslar" actions={<FilterSelect label="Filial" value={s.branch} onChange={(v) => set({ branch: v })} allLabel="Barcha filiallar" options={branches.map((b) => ({ value: b.id, label: b.name }))} />}>
+          <Panel title="Bugungi darslar">
             <DataTable caption="Bugungi darslar" columns={columns} rows={ops.data?.todayLessons} loading={ops.isLoading} rowKey={(l) => l.id} onRowClick={(l) => navigate(`/lessons/${l.id}`)} empty={<EmptyState title="Bugun dars yo'q" />} pageSize={15} />
           </Panel>
-          <Panel title="Filiallar taqqoslash" actions={<span className="text-xs text-muted-foreground">Qatorni bosing — filial hisoboti</span>}>
-            {net.data ? <NetworkTable r={net.data} onPick={(id) => navigate(`/reports?branch=${id}`)} /> : <div className="p-4"><Skeleton /></div>}
-          </Panel>
+          {!s.branch && (
+            <Panel title="Filiallar taqqoslash" actions={<span className="text-xs text-muted-foreground">Qatorni bosing — shu filial</span>}>
+              {net.data ? <NetworkTable r={net.data} onPick={(id) => set({ branch: id })} /> : <div className="p-4"><Skeleton /></div>}
+            </Panel>
+          )}
         </div>
         <Panel title="Diqqat talab qiladi">
           {!ops.data ? <div className="flex flex-col gap-3 p-4"><Skeleton /><Skeleton className="w-2/3" /></div> : (

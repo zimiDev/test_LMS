@@ -317,7 +317,7 @@ function DataTableInner<T>({ columns, rows, rowKey, loading, error, onRetry, onR
             )) : visible.map((row) => {
               const key = rowKey(row);
               return (
-                <tr key={key} aria-selected={selectedKey === key || undefined} onClick={onRowClick ? () => onRowClick(row) : undefined}
+                <tr key={key} aria-selected={selectedKey === key || undefined} onClick={onRowClick ? (e) => { if ((e.target as HTMLElement).closest("a,button,input,select,label")) return; onRowClick(row); } : undefined}
                   className={cn("border-b last:border-b-0 hover:bg-muted/60", onRowClick && "cursor-pointer", selectedKey === key && "bg-accent hover:bg-accent")}>
                   {columns.map((c) => <td key={c.key} className={cn("px-3 py-2.5 align-middle", c.align === "right" && "text-right", c.className)}>{c.cell(row)}</td>)}
                 </tr>

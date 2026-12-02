@@ -4,6 +4,7 @@ import { Redirect, Route, Switch, useLocation } from "wouter";
 import { queryClient } from "@/api/hooks";
 import { AuthProvider, useAuth } from "@/app/auth";
 import { AppShell } from "@/app/AppShell";
+import { HOME } from "@/app/permissions";
 import { ROUTES, allowed } from "@/app/routes";
 import { EmptyState, PageLoading } from "@/components/kit";
 import { Button } from "@/components/ui/button";
@@ -15,21 +16,23 @@ const LoginPage = lazy(() => import("@/features/auth/LoginPage"));
 
 function Forbidden() {
   const [, navigate] = useLocation();
-  return <EmptyState icon={ShieldOff} title="Bu sahifa sizning rolingiz uchun emas" text="Agar bu xato bo'lsa, tizim administratoriga murojaat qiling." action={<Button variant="outline" onClick={() => navigate("/dashboard")}>Bosh sahifaga</Button>} />;
+  return <EmptyState icon={ShieldOff} title="Bu sahifa sizning rolingiz uchun emas" text="Agar bu xato bo'lsa, tizim administratoriga murojaat qiling." action={<Button variant="outline" onClick={() => navigate("/")}>Bosh sahifaga</Button>} />;
 }
 function NotFound() {
   const [, navigate] = useLocation();
-  return <EmptyState title="Sahifa topilmadi" action={<Button variant="outline" onClick={() => navigate("/dashboard")}>Bosh sahifaga</Button>} />;
+  return <EmptyState title="Sahifa topilmadi" action={<Button variant="outline" onClick={() => navigate("/")}>Bosh sahifaga</Button>} />;
 }
 
 function AuthenticatedApp() {
   const { role, can } = useAuth();
+  const home = role ? HOME[role] : "/dashboard";
   return (
     <AppShell>
       <Suspense fallback={<PageLoading />}>
         <Switch>
-          <Route path="/"><Redirect to="/dashboard" /></Route>
-          <Route path="/login"><Redirect to="/dashboard" /></Route>
+          <Route path="/"><Redirect to={home} /></Route>
+          <Route path="/login"><Redirect to={home} /></Route>
+          {home !== "/dashboard" && <Route path="/dashboard"><Redirect to={home} /></Route>}
           {ROUTES.map(({ path, access, component: Component }) => (
             <Route key={path} path={path}>{(params) => (allowed(access, role, can) ? <Component params={params} /> : <Forbidden />)}</Route>
           ))}

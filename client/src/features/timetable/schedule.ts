@@ -78,3 +78,15 @@ export const COURSE_TONES = [
   { block: "bg-indigo-50 border-indigo-300 text-indigo-950 dark:bg-indigo-950/50 dark:border-indigo-700 dark:text-indigo-50", dot: "bg-indigo-500" },
   { block: "bg-orange-50 border-orange-300 text-orange-950 dark:bg-orange-950/50 dark:border-orange-700 dark:text-orange-50", dot: "bg-orange-500" },
 ];
+
+/** Free windows of at least `min` minutes inside working hours. */
+export function freeWindows(lessons: LessonRow[], date: string, open: string, close: string, min = 60) {
+  const busy = lessons.filter((l) => l.date === date && l.status !== "cancelled").map((l) => [toMin(l.start), toMin(l.end)]).sort((a, b) => a[0] - b[0]);
+  const out: [string, string][] = [];
+  let cursor = toMin(open);
+  const nowMin = date === isoOf(new Date()) ? new Date().getHours() * 60 + new Date().getMinutes() : 0;
+  cursor = Math.max(cursor, Math.ceil(nowMin / 30) * 30);
+  for (const [s, e] of busy) { if (s - cursor >= min) out.push([toTime(cursor), toTime(s)]); cursor = Math.max(cursor, e); }
+  if (toMin(close) - cursor >= min) out.push([toTime(cursor), close]);
+  return out;
+}

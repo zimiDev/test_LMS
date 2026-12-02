@@ -1,4 +1,4 @@
-/** Role-specific report views. Academic data only вЂ” finance lives in the FMS. */
+/** Role-specific report views. Academic data only — finance lives in the FMS. */
 import type { AdminReport, BranchReport, NetworkReport, TeacherReport } from "@/api/contracts";
 import { Bars } from "@/components/Bars";
 import { DataTable, EmptyState, Kpi, KpiRow, Meter, Panel, RateBadge, Segmented, fmt } from "@/components/kit";
@@ -86,7 +86,6 @@ export function NetworkTable({ r, onPick }: { r: NetworkReport; onPick?: (id: st
       { key: "gr", header: "O'sish (6 oy)", align: "right", cell: (b) => { const d = (b.growth.at(-1)?.value ?? 0) - (b.growth[0]?.value ?? 0); return <span className="num">{d >= 0 ? "+" : ""}{d}</span>; } },
       { key: "o", header: "Guruh bandligi", align: "right", cell: (b) => <span className="num">{fmt.pct(b.groupOccupancy)}</span>, sortValue: (b) => b.groupOccupancy },
       { key: "a", header: "Davomat", cell: (b) => <RateBadge value={b.attendanceRate} warnBelow={85} />, sortValue: (b) => b.attendanceRate },
-      { key: "g", header: "O'rtacha baho", align: "right", cell: (b) => <span className="num">{fmt.grade(b.averageGrade)}</span>, sortValue: (b) => b.averageGrade },
       { key: "r", header: "Saqlanish", align: "right", cell: (b) => <span className="num">{fmt.pct(b.retention)}</span>, sortValue: (b) => b.retention },
       { key: "x", header: "Xona bandligi", align: "right", cell: (b) => <span className="num">{fmt.pct(b.roomUtilization)}</span> },
     ]} />
@@ -107,7 +106,7 @@ export function AdminReportView({ r, days }: { r: AdminReport; days: string }) {
         <Panel title="Yangi ro'yxatdan o'tgan o'quvchilar — haftalik"><Bars data={r.registrations} label="Haftalik yangi o'quvchilar" yLabel="O'quvchilar" period={`${period} · har ustun bitta hafta`} compareLabel="o'tgan haftaga nisbatan" /></Panel>
         <Panel title="Yangi o'quvchilar">
           <DataTable caption="Yangi o'quvchilar" rows={r.newStudents} rowKey={(s) => s.id} pageSize={8} empty={<EmptyState title="Bu davrda yangi o'quvchi yo'q" />} columns={[
-            { key: "n", header: "O'quvchi", cell: (s) => <b>{s.name}</b> }, { key: "d", header: "Sana", cell: (s) => fmt.date(s.registeredAt) }, { key: "g", header: "Guruhlar", cell: (s) => s.groups || "вЂ”" },
+            { key: "n", header: "O'quvchi", cell: (s) => <b>{s.name}</b> }, { key: "d", header: "Sana", cell: (s) => fmt.date(s.registeredAt) }, { key: "g", header: "Guruhlar", cell: (s) => s.groups || "—" },
           ]} />
         </Panel>
       </div>

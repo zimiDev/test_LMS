@@ -184,7 +184,6 @@ export function CorrectDialog({ payment, onClose }: { payment: PaymentRow | null
         <Field label="Sana"><Input type="date" value={f.date} max={todayIso()} onChange={(e) => setF({ ...f, date: e.target.value })} /></Field>
       </div>
       <Field label="To'lov usuli" group><MethodPicker value={f.methodId} onChange={(id) => setF({ ...f, methodId: id })} /></Field>
-      <Field label="Chek / tranzaksiya raqami"><Input value={f.reference} onChange={(e) => setF({ ...f, reference: e.target.value })} /></Field>
       <Field label="Tuzatish sababi" required><Textarea rows={2} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} placeholder="Masalan: summa noto'g'ri kiritilgan" /></Field>
     </Modal>
   );

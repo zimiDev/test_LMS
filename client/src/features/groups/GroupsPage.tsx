@@ -29,7 +29,7 @@ export default function GroupsPage() {
     ...(mine ? [] : [{ key: "t", header: "Ustoz", cell: (g: GroupRow) => g.teacherName, sortValue: (g: GroupRow) => g.teacherName }]),
     { key: "r", header: "Xona", cell: (g) => g.roomName },
     { key: "o", header: "O'rinlar", cell: (g) => <Meter value={g.enrolled} max={g.capacity} tone={g.enrolled >= g.capacity ? "warning" : undefined} label={`${g.enrolled}/${g.capacity}`} />, sortValue: (g) => g.enrolled / g.capacity },
-    { key: "a", header: "Davomat", cell: (g) => <RateBadge value={g.attendanceRate} />, sortValue: (g) => g.attendanceRate },
+    ...(can("attendance.read") ? [{ key: "a", header: "Davomat", cell: (g: GroupRow) => <RateBadge value={g.attendanceRate} />, sortValue: (g: GroupRow) => g.attendanceRate }] : []),
   ];
 
   return (

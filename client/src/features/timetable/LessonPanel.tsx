@@ -31,7 +31,8 @@ export function LessonPanel({ lesson, clashes, suggestions, onApply, onEdit, onC
   const cancelled = lesson.status === "cancelled";
   const now = new Date(); const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
   const started = lesson.date < todayIso || (lesson.date === todayIso && lesson.start <= now.toTimeString().slice(0, 5));
-  const canOpenSheet = !cancelled && role !== "student" && (can("attendance.write") || can("academic.read"));
+  const attendance = can("attendance.read");
+  const canOpenSheet = !cancelled && attendance;
   const unique = clashes.filter((c, i) => clashes.findIndex((x) => x.other.id === c.other.id) === i);
 
   return (
@@ -40,7 +41,7 @@ export function LessonPanel({ lesson, clashes, suggestions, onApply, onEdit, onC
         <div className="min-w-0">
           <div className="mb-1 flex flex-wrap gap-1.5">
             <StatusBadge kind="lesson" value={lesson.status} />
-            {!cancelled && started && (lesson.attendanceTaken ? <Badge variant="success">Davomat kiritilgan</Badge> : <Badge variant="warning">Davomat kiritilmagan</Badge>)}
+            {attendance && !cancelled && started && (lesson.attendanceTaken ? <Badge variant="success">Davomat kiritilgan</Badge> : <Badge variant="warning">Davomat kiritilmagan</Badge>)}
             {unique.length > 0 && !cancelled && <Badge variant="solidDanger">To'qnashuv</Badge>}
           </div>
           <h2 className="text-lg leading-6">{lesson.courseName}</h2>
@@ -51,7 +52,6 @@ export function LessonPanel({ lesson, clashes, suggestions, onApply, onEdit, onC
 
       <div className="flex flex-wrap gap-2 pb-3">
         {canOpenSheet && started && <Button asChild size="sm"><Link href={`/lessons/${lesson.id}`}><ClipboardCheck />{lesson.attendanceTaken ? "Davomatni ko'rish" : "Davomat kiritish"}</Link></Button>}
-        {canOpenSheet && !started && <Button asChild size="sm" variant="outline"><Link href={`/lessons/${lesson.id}`}>Mavzuni kiritish</Link></Button>}
         {editable && !cancelled && <Button size="sm" variant={rescheduling ? "secondary" : "outline"} onClick={() => setRescheduling(!rescheduling)} aria-expanded={rescheduling}><CalendarClock />Ko'chirish</Button>}
         {editable && <Button size="sm" variant="outline" onClick={onEdit}><Pencil />{cancelled ? "Ochish" : "Tahrirlash"}</Button>}
       </div>
@@ -78,11 +78,12 @@ export function LessonPanel({ lesson, clashes, suggestions, onApply, onEdit, onC
         <p className="font-semibold">{lesson.teacherName}</p>
         <p>{role === "student" ? lesson.groupName : <Link href={`/groups/${lesson.groupId}`} className="text-primary hover:underline">{lesson.groupName}</Link>} <span className="text-muted-foreground">· {lesson.studentCount} o'quvchi</span></p>
       </Section>
-      <Section title="Mavzu va uy vazifasi" icon={ClipboardCheck}>
-        <p>{lesson.topic || <span className="text-muted-foreground">Mavzu kiritilmagan</span>}</p>
-        {lesson.homework && <p className="text-[13px] text-muted-foreground">Uy vazifasi: {lesson.homework}</p>}
-        {cancelled && <p className="text-[13px] text-destructive">Bekor qilingan: {lesson.cancelReason}</p>}
-      </Section>
+      {(lesson.topic || cancelled) && (
+        <Section title={cancelled ? "Bekor qilingan" : "Mavzu"} icon={ClipboardCheck}>
+          {lesson.topic && <p>{lesson.topic}</p>}
+          {cancelled && <p className="text-[13px] text-destructive">Sabab: {lesson.cancelReason}</p>}
+        </Section>
+      )}
       {unique.length > 0 && !cancelled && (
         <Section title="To'qnashuvlar" icon={AlertTriangle}>
           <ul className="flex flex-col gap-1.5">{unique.map((c) => (

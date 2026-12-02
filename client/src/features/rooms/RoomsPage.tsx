@@ -19,22 +19,10 @@ import { uzDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useBranches, useCourses, useRooms } from "@/features/shared/refs";
 import { LessonDialog } from "@/features/timetable/LessonDialog";
-import { COURSE_TONES, clashIndex, toMin, toTime } from "@/features/timetable/schedule";
+import { COURSE_TONES, clashIndex, freeWindows, toMin, toTime } from "@/features/timetable/schedule";
 import { TimeGrid } from "@/features/timetable/TimeGrid";
 
 const mondayOf = (iso: string) => { const d = new Date(`${iso}T00:00:00`); return shiftIso(iso, -((d.getDay() + 6) % 7)); };
-
-/** Free windows of at least `min` minutes inside working hours. */
-function freeWindows(lessons: LessonRow[], date: string, open: string, close: string, min = 60) {
-  const busy = lessons.filter((l) => l.date === date && l.status !== "cancelled").map((l) => [toMin(l.start), toMin(l.end)]).sort((a, b) => a[0] - b[0]);
-  const out: [string, string][] = [];
-  let cursor = toMin(open);
-  const nowMin = date === todayIso() ? new Date().getHours() * 60 + new Date().getMinutes() : 0;
-  cursor = Math.max(cursor, Math.ceil(nowMin / 30) * 30);
-  for (const [s, e] of busy) { if (s - cursor >= min) out.push([toTime(cursor), toTime(s)]); cursor = Math.max(cursor, e); }
-  if (toMin(close) - cursor >= min) out.push([toTime(cursor), close]);
-  return out;
-}
 
 export default function RoomsPage() {
   const { can, session } = useAuth();

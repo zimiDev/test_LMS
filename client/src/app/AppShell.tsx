@@ -93,7 +93,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [cmdOpen, setCmdOpen] = useState(false);
   const theme = useTheme();
   const mobileFirst = MOBILE_FIRST.includes(user.role);
-  const searchable = user.role !== "student";
+  const searchable = user.role !== "student" && user.role !== "teacher";
 
   useEffect(() => {
     if (!searchable) return;

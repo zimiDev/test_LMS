@@ -37,8 +37,14 @@ describe("authentication and the five roles", () => {
     expect(login("director.demo").permissions).toEqual(expect.arrayContaining(["finance.read", "accounting.approve", "users.manage", "roles.manage", "billing.manage"]));
     expect(login("admin.demo").permissions).toEqual(expect.arrayContaining(["students.write", "payments.write", "paymentMethods.manage", "reports.branch"]));
     expect(login("admin.demo").permissions).not.toContain("accounting.approve");
-    expect(login("manager.demo").permissions).toEqual(["students.read", "academic.read", "reports.network"]);
-    expect(login("teacher.demo").permissions).toEqual(expect.arrayContaining(["attendance.write", "grades.write"]));
+    expect(login("manager.demo").permissions).toEqual(["students.read", "academic.read", "attendance.read", "reports.network"]);
+    expect(login("teacher.demo").permissions).toContain("attendance.write");
+    // Pilot: no grading or lesson content anywhere; administrators do not handle attendance.
+    for (const u of ["director.demo", "manager.demo", "admin.demo", "teacher.demo"]) expect(login(u).permissions).not.toEqual(expect.arrayContaining(["grades.write"]));
+    expect(login("teacher.demo").permissions).not.toContain("lessons.content");
+    expect(login("admin.demo").permissions).not.toContain("attendance.write");
+    expect(login("admin.demo").permissions).not.toContain("attendance.read");
+    expect(login("director.demo").permissions).toContain("attendance.read");
     expect(login("student.demo").permissions).toEqual(["reports.self"]);
   });
 });
@@ -176,14 +182,29 @@ describe("payments, debts and corrections", () => {
     const r = admin.send<{ account: BalanceSummary }>("POST", "/payments", { studentId: d.studentId, kind: "refund", amount: 80_000, methodId: "pm-cash", date: today(), note: "Ortiqcha" });
     expect(r.account.credit).toBe(0);
   });
-  it("validates amount, method, reference and date", () => {
+  it("validates amount, method and date; never asks for a transaction number", () => {
     const admin = as("admin.demo");
     const d = debtor(admin);
     const base = { studentId: d.studentId, methodId: "pm-cash", date: today() };
     expect(status(() => admin.send("POST", "/payments", { ...base, amount: 0 }))).toBe(422);
     expect(status(() => admin.send("POST", "/payments", { ...base, amount: 10.5 }))).toBe(422);
-    expect(status(() => admin.send("POST", "/payments", { ...base, amount: 1000, methodId: "pm-click" }))).toBe(422); // reference required
+    expect(status(() => admin.send("POST", "/payments", { ...base, amount: 1000, methodId: "pm-click", requestId: "r-click" }))).toBe(200); // no reference needed
     expect(status(() => admin.send("POST", "/payments", { ...base, amount: 1000, date: "2999-01-01" }))).toBe(422);
+  });
+  it("keeps course balance, total debt and history consistent after a partial payment to one course", () => {
+    const admin = as("admin.demo");
+    const d = debtor(admin);
+    const before = admin.get<StudentAccount>("/students/" + d.studentId + "/account");
+    const open = (a: StudentAccount, eid: string) => a.obligations.filter((o) => o.enrollmentId === eid && o.balance > 0 && o.status !== "upcoming" && o.status !== "frozen").reduce((t, o) => t + o.balance, 0);
+    const target = before.enrollments.find((e) => open(before, e.id) > 1000)!;
+    const amount = Math.min(50_000, open(before, target.id) - 1000);
+    admin.send("POST", "/payments", { studentId: d.studentId, amount, methodId: "pm-cash", date: today(), enrollmentId: target.id, requestId: "partial-1" });
+    admin.send("POST", "/payments", { studentId: d.studentId, amount, methodId: "pm-cash", date: today(), enrollmentId: target.id, requestId: "partial-1" }); // double submit
+    const after = admin.get<StudentAccount>("/students/" + d.studentId + "/account");
+    expect(open(after, target.id)).toBe(open(before, target.id) - amount);
+    expect(after.debt).toBe(before.debt - amount);
+    expect(after.payments.length).toBe(before.payments.length + 1);
+    expect(after.payments[0].amount).toBe(amount);
   });
   it("voids and corrects payments without deleting them", () => {
     const admin = as("admin.demo");
@@ -388,25 +409,40 @@ describe("courses, groups, timetable, holidays and working hours", () => {
 describe("attendance, grades and homework", () => {
   const recentDone = (token: ReturnType<typeof as>) => token.get<LessonRow[]>("/lessons", { from: daysAgo(6), to: today() })
     .filter((l) => l.teacherId === "t-karimova" && l.status !== "cancelled" && (l.date < today() || l.end <= new Date().toTimeString().slice(0, 5)))[0];
-  it("lets the teacher record attendance, grades, topic and homework for their lesson", () => {
+  it("lets the teacher save attendance for their own lesson; grades and homework are ignored in the pilot", () => {
     const t = as("teacher.demo");
     const lesson = recentDone(t);
     const sheet = t.get<LessonSheet>(`/lessons/${lesson.id}/sheet`);
     expect(sheet.editable).toBe(true);
-    const records = sheet.records.map((r, i) => ({ ...r, mark: i === 0 ? "absent" : "present", grade: i === 1 ? 11 : null }));
-    const saved = t.send<LessonSheet>("PUT", `/lessons/${lesson.id}/sheet`, { records, topic: "Test mavzu", homework: "3-mashq" });
-    expect(saved.records[0].mark).toBe("absent");
-    expect(saved.records[1].grade).toBe(11);
-    expect(saved.lesson.homework).toBe("3-mashq");
-    expect(status(() => t.send("PUT", `/lessons/${lesson.id}/sheet`, { records: [{ ...records[1], grade: 13 }], topic: "", homework: "" }))).toBe(422);
-  });
-  it("lets an administrator edit attendance but not grades; the manager only reads", () => {
-    const admin = as("admin.demo");
-    const lesson = recentDone(admin);
-    const sheet = admin.get<LessonSheet>(`/lessons/${lesson.id}/sheet`);
     const before = sheet.records.map((r) => r.grade);
-    const saved = admin.send<LessonSheet>("PUT", `/lessons/${lesson.id}/sheet`, { records: sheet.records.map((r) => ({ ...r, grade: 12 })), topic: sheet.lesson.topic, homework: "" });
-    expect(saved.records.map((r) => r.grade)).toEqual(before.map((g, i) => (saved.records[i].mark === "absent" ? null : g)));
+    const records = sheet.records.map((r, i) => ({ ...r, mark: i === 0 ? "absent" : "present", grade: 11 }));
+    const saved = t.send<LessonSheet>("PUT", `/lessons/${lesson.id}/sheet`, { records, topic: sheet.lesson.topic, homework: "3-mashq" });
+    expect(saved.records[0].mark).toBe("absent");
+    expect(saved.records.slice(1).every((r) => r.mark === "present")).toBe(true);
+    expect(saved.records.map((r) => r.grade)).toEqual(before.map((g, i) => (i === 0 ? null : g))); // existing grades are kept, none added
+    expect(saved.lesson.homework).toBe(sheet.lesson.homework);
+    // Reopening shows what was saved.
+    expect(t.get<LessonSheet>(`/lessons/${lesson.id}/sheet`).records.map((r) => r.mark)).toEqual(saved.records.map((r) => r.mark));
+  });
+  it("shows a teacher only their own lessons", () => {
+    const t = as("teacher.demo");
+    const lessons = t.get<LessonRow[]>("/lessons", { from: daysAgo(7), to: today() });
+    expect(lessons.length).toBeGreaterThan(0);
+    expect(lessons.every((l) => l.teacherId === t.s.user.personId)).toBe(true);
+    const other = as("director.demo").get<LessonRow[]>("/lessons", { from: daysAgo(7), to: today() }).find((l) => l.teacherId !== t.s.user.personId)!;
+    expect(status(() => t.get(`/lessons/${other.id}/sheet`))).toBe(403);
+  });
+  it("keeps attendance out of the administrator's API; the manager and director read it", () => {
+    const admin = as("admin.demo");
+    const lesson = recentDone(as("director.demo"));
+    expect(status(() => admin.get(`/lessons/${lesson.id}/sheet`))).toBe(403);
+    expect(status(() => admin.send("PUT", `/lessons/${lesson.id}/sheet`, { records: [], topic: "", homework: "" }))).toBe(403);
+    const dash = admin.get<AdminDashboard>("/dashboards/admin");
+    expect(dash.missingAttendance).toEqual([]);
+    expect(dash.atRisk).toEqual([]);
+    expect(admin.get<Paged<StudentRow>>("/students").items.every((s) => s.attendanceRate === null)).toBe(true);
+    expect(as("manager.demo").get<Paged<StudentRow>>("/students").items.some((s) => s.attendanceRate !== null)).toBe(true);
+    expect(as("director.demo").get<LessonSheet>(`/lessons/${lesson.id}/sheet`).editable).toBe(false);
     const m = as("manager.demo");
     expect(m.get<LessonSheet>(`/lessons/${lesson.id}/sheet`).editable).toBe(false);
     expect(status(() => m.send("PUT", `/lessons/${lesson.id}/sheet`, { records: [], topic: "", homework: "" }))).toBe(403);
@@ -416,11 +452,50 @@ describe("attendance, grades and homework", () => {
     const future = t.get<LessonRow[]>("/lessons", { from: daysAgo(-2) })[0];
     expect(t.get<LessonSheet>(`/lessons/${future.id}/sheet`).editable).toBe(false);
   });
-  it("shows homework and grades to the student", () => {
+  it("keeps existing attendance and homework data for the student", () => {
     const st = as("student.demo");
     const p = st.get<StudentProgress>(`/students/${st.s.user.personId}/progress`);
     expect(p.attendance.length).toBeGreaterThan(0);
     expect(p.homework.length).toBeGreaterThan(0);
+  });
+});
+
+describe("recurring weekly schedule", () => {
+  it("replaces a group's future lessons from the weekly pattern and reports conflicts with the other lesson", () => {
+    const admin = as("admin.demo");
+    const g = admin.get<GroupRow[]>("/groups").find((x) => x.status === "active")!;
+    const r = admin.send<{ lessonsCreated: number; group: GroupRow }>("PUT", `/groups/${g.id}/schedule`, { days: [2, 4], startTime: "08:00", endTime: "08:45", roomId: g.roomId });
+    expect(r.lessonsCreated).toBeGreaterThan(0);
+    expect(r.group.days).toEqual([2, 4]);
+    const future = admin.get<LessonRow[]>("/lessons", { groupId: g.id, from: daysAgo(-1), to: daysAgo(-30) });
+    expect(future.length).toBeGreaterThan(0);
+    expect(future.every((l) => l.start === "08:00" && l.end === "08:45")).toBe(true);
+    // Another group in the same room at the same time collides — the error names the lesson.
+    const other = admin.get<GroupRow[]>("/groups").find((x) => x.status === "active" && x.id !== g.id && x.branchId === g.branchId)!;
+    let conflict: { status: number; details?: unknown } | null = null;
+    try { admin.send("PUT", `/groups/${other.id}/schedule`, { days: [2], startTime: "08:00", endTime: "08:45", roomId: g.roomId }); } catch (e) { conflict = e as { status: number; details?: unknown }; }
+    expect(conflict?.status).toBe(409);
+    expect(status(() => admin.send("PUT", `/groups/${g.id}/schedule`, { days: [], startTime: "08:00", endTime: "08:45", roomId: g.roomId }))).toBe(422);
+    expect(status(() => as("teacher.demo").send("PUT", `/groups/${g.id}/schedule`, { days: [1], startTime: "08:00", endTime: "08:45", roomId: g.roomId }))).toBe(403);
+  });
+});
+
+describe("sectioned reports", () => {
+  it("uses one period and branch filter, and respects role permissions", () => {
+    const admin = as("admin.demo"), m = as("manager.demo"), d = as("director.demo");
+    const q = { from: daysAgo(30), to: today() };
+    const students = admin.get<{ branchId: string | null; rows: unknown[]; branches: unknown }>("/reports/section", { section: "students", ...q });
+    expect(students.branchId).toBe(admin.s.user.branchId);
+    expect(students.branches).toBeNull();
+    expect(admin.get<{ cards: unknown[] }>("/reports/section", { section: "payments", ...q }).cards.length).toBeGreaterThan(0);
+    expect(status(() => admin.get("/reports/section", { section: "attendance", ...q }))).toBe(403);
+    expect(status(() => m.get("/reports/section", { section: "payments", ...q }))).toBe(403);
+    const att = m.get<{ branches: { rows: { branchId: string }[] } | null }>("/reports/section", { section: "attendance", ...q });
+    expect(att.branches?.rows.length).toBeGreaterThan(1);
+    const one = m.get<{ branchId: string }>("/reports/section", { section: "attendance", ...q, branchId: "b-yun" });
+    expect(one.branchId).toBe("b-yun");
+    expect(d.get<{ missingSource?: string }>("/reports/section", { section: "expenses", ...q }).missingSource).toBeTruthy();
+    expect(status(() => d.get("/reports/section", { section: "payments", from: today(), to: daysAgo(3) }))).toBe(422);
   });
 });
 
@@ -437,7 +512,7 @@ describe("self-service administration", () => {
     expect(d.get<{ graceDays: number }>("/billing-settings").graceDays).toBe(10);
     expect(status(() => d.send("PUT", "/billing-settings", { calendarDueDay: 31 }))).toBe(422);
     expect(status(() => admin.send("PUT", "/billing-settings", { graceDays: 1 }))).toBe(403);
-    const m = admin.send<{ id: string }>("POST", "/payment-methods", { name: "Uzum Bank", needsReference: true });
+    const m = admin.send<{ id: string }>("POST", "/payment-methods", { name: "Uzum Bank" });
     expect(admin.get<{ id: string }[]>("/payment-methods").some((x) => x.id === m.id)).toBe(true);
     d.send("POST", "/branches", { code: "NAM", name: "Namangan", workingHours: { start: "09:00", end: "19:00", days: [1, 2, 3, 4, 5] } });
     expect(status(() => d.send("POST", "/branches", { code: "nam", name: "Dup" }))).toBe(409);

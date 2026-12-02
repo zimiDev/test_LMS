@@ -7,12 +7,13 @@ import { http, type Query } from "./client";
 import type {
   Adjustment, AdminDashboard, AdminReport, Application, AttendanceRecord, AuditEntry, BalanceSummary, BillingMode, BillingSettings, Branch, BranchReport, Conflict, Course, CourseRow,
   DebtRow, Discount, Enrollment, EnrollmentRow, EnrollmentStatus, FinanceSummary, Group, GroupRow, Holiday, Lesson, LessonRow, LessonSheet, Material, Money, MonthlyReport,
-  MonthlyReportSummary, MyAccount, NetworkReport, Paged, Payment, PaymentMethod, PaymentRow, Room, RolePermissions, SearchHit, Session, Student, StudentAccount, StudentProgress,
+  MonthlyReportSummary, MyAccount, NetworkReport, ReportSectionKey, SectionReport, Paged, Payment, PaymentMethod, PaymentRow, Room, RolePermissions, SearchHit, Session, Student, StudentAccount, StudentProgress,
   StudentRow, SystemSettings, Teacher, TeacherReport, TeacherRow, User,
 } from "./contracts";
 
 export type StudentInput = Pick<Student, "firstName" | "lastName" | "middleName" | "birthDate" | "phone" | "guardianName" | "guardianPhone" | "notes"> & { branchId?: string };
 export type EnrollmentInput = { groupId: string; startDate: string; monthlyFee?: Money; discount?: Discount; mode?: BillingMode };
+/** `reference` (transaction number) is optional and no longer asked for in the UI. */
 export type PaymentInput = { studentId: string; amount: Money; methodId: string; date: string; enrollmentId: string | null; reference?: string; note?: string; kind?: "payment" | "refund"; requestId?: string };
 export type RegisterInput = StudentInput & {
   enrollments: EnrollmentInput[];
@@ -22,6 +23,8 @@ export type RegisterInput = StudentInput & {
 };
 export type RegisterResult = { student: Student; enrollments: Enrollment[]; payment: Payment | null; account: BalanceSummary; login: { username: string; temporaryPassword: string } };
 export type GroupInput = Omit<Group, "id" | "status" | "endDate" | "branchId"> & { branchId?: string };
+/** Weekly pattern of a group: weekdays, time and room. The group's own teacher teaches. */
+export type ScheduleInput = { days: number[]; startTime: string; endTime: string; roomId: string; ignoreConflicts?: boolean };
 export type LessonInput = Pick<Lesson, "groupId" | "date" | "start" | "end" | "roomId" | "teacherId" | "topic">;
 export type PaymentsPage = Paged<PaymentRow> & { sum: Money; count: number };
 export type DebtsPage = Paged<DebtRow> & { totalDebt: Money; totalOverdue: Money };
@@ -90,6 +93,8 @@ export const api = {
     close: (id: string) => http.post<Group>(`/groups/${id}/close`),
     journal: (id: string) => http.get<{ lessons: Lesson[]; students: { id: string; name: string }[]; cells: Record<string, AttendanceRecord> }>(`/groups/${id}/journal`),
     checkSchedule: (input: GroupInput & { excludeGroupId?: string }) => http.post<Conflict[]>("/groups/check", input),
+    /** Replace the weekly schedule from tomorrow on; future lessons without attendance are regenerated. */
+    setSchedule: (id: string, input: ScheduleInput) => http.put<{ group: Group; lessonsCreated: number; lessonsRemoved: number }>(`/groups/${id}/schedule`, input),
   },
   lessons: {
     list: (query?: Query) => http.get<LessonRow[]>("/lessons", query),
@@ -112,7 +117,7 @@ export const api = {
     debts: (query?: Query) => http.get<DebtsPage>("/debts", query),
     myAccount: () => http.get<MyAccount>("/me/account"),
     methods: () => http.get<PaymentMethod[]>("/payment-methods"),
-    createMethod: (input: Pick<PaymentMethod, "name" | "needsReference">) => http.post<PaymentMethod>("/payment-methods", input),
+    createMethod: (input: Pick<PaymentMethod, "name">) => http.post<PaymentMethod>("/payment-methods", input),
     updateMethod: (id: string, input: Partial<PaymentMethod>) => http.patch<PaymentMethod>(`/payment-methods/${id}`, input),
     settings: () => http.get<BillingSettings>("/billing-settings"),
     saveSettings: (input: BillingSettings) => http.put<BillingSettings>("/billing-settings", input),
@@ -133,6 +138,7 @@ export const api = {
     branch: (query?: Query) => http.get<BranchReport>("/reports/branch", query),
     network: (query?: Query) => http.get<NetworkReport>("/reports/network", query),
     teacher: () => http.get<TeacherReport>("/reports/teacher"),
+    section: (section: ReportSectionKey, query: { from: string; to: string; branchId?: string }) => http.get<SectionReport>("/reports/section", { section, ...query }),
   },
   system: {
     users: (query?: Query) => http.get<User[]>("/users", query),

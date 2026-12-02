@@ -8,7 +8,8 @@ const BY_ROLE: Record<Role, React.LazyExoticComponent<() => JSX.Element>> = {
   director: lazy(() => import("./DirectorDashboard")),
   manager: lazy(() => import("./ManagerDashboard")),
   admin: lazy(() => import("./AdminDashboard")),
-  teacher: lazy(() => import("./TeacherDashboard")),
+  // Teachers have no dashboard in the pilot: /dashboard redirects to /attendance (App.tsx).
+  teacher: lazy(() => import("@/features/attendance/AttendancePage")),
   student: lazy(() => import("./StudentDashboard")),
 };
 

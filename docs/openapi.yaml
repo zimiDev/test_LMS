@@ -124,6 +124,12 @@ paths:
   /groups/{id}:
     get: { tags: [schedule], parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: "GroupRow + roster" } } }
     patch: { tags: [schedule], parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: OK } } }
+  /groups/{id}/schedule:
+    put:
+      tags: [schedule]
+      description: "groups.write or lessons.write. Recurring weekly pattern { days[1..7], startTime, endTime, roomId, ignoreConflicts? }; the group's own teacher teaches. No dates: removes the group's lessons from tomorrow that have no attendance and regenerates 12 weeks. 409 with Conflict[] (each with the colliding lesson's date/start/end/label), 422 invalid days/time/room/outside working hours."
+      parameters: [{ $ref: "#/components/parameters/id" }]
+      responses: { "200": { description: "{ group, lessonsCreated, lessonsRemoved }" }, "409": { $ref: "#/components/responses/Error" }, "422": { $ref: "#/components/responses/Error" } }
   /groups/{id}/close:
     post: { tags: [schedule], parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: OK } } }
   /groups/{id}/journal:
@@ -209,6 +215,16 @@ paths:
     get: { tags: [reports], responses: { "200": { description: BranchReport } } }
   /reports/network:
     get: { tags: [reports], responses: { "200": { description: NetworkReport } } }
+  /reports/section:
+    get:
+      tags: [reports]
+      description: "reports.branch or reports.network; attendance needs attendance.read; payments/debts/expenses need finance.read. One period and branch filter for cards, rows and the per-branch breakdown (network roles, all branches only). expenses returns missingSource (no expense data model yet)."
+      parameters:
+        - { name: section, in: query, required: true, schema: { type: string, enum: [students, courses, lessons, attendance, payments, debts, expenses] } }
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
+        - { $ref: "#/components/parameters/branchId" }
+      responses: { "200": { description: "SectionReport { section, from, to, branchId|null, cards: ReportCard[], columns: SheetColumn[], rows, branches: { columns, rows }|null, missingSource? }" }, "403": { $ref: "#/components/responses/Error" }, "422": { $ref: "#/components/responses/Error" } }
   /reports/teacher:
     get: { tags: [reports], responses: { "200": { description: TeacherReport } } }
 
@@ -284,7 +300,7 @@ components:
     RegisterResult:
       type: object
       properties: { student: { type: object }, enrollments: { type: array, items: { $ref: "#/components/schemas/Enrollment" } }, payment: { oneOf: [{ $ref: "#/components/schemas/Payment" }, { type: "null" }] }, account: { $ref: "#/components/schemas/BalanceSummary" }, login: { type: object, properties: { username: { type: string }, temporaryPassword: { type: string } } } }
-    PaymentMethod: { type: object, properties: { id: { type: string }, name: { type: string }, active: { type: boolean }, needsReference: { type: boolean } } }
+    PaymentMethod: { type: object, properties: { id: { type: string }, name: { type: string }, active: { type: boolean } } }
     BillingSettings:
       type: object
       properties:
@@ -298,7 +314,7 @@ components:
     PaymentInput:
       type: object
       required: [studentId, amount, methodId, date]
-      properties: { studentId: { type: string }, amount: { $ref: "#/components/schemas/Money" }, methodId: { type: string }, date: { type: string, format: date }, enrollmentId: { type: [string, "null"] }, reference: { type: string }, note: { type: string }, kind: { type: string, enum: [payment, refund], default: payment }, requestId: { type: string, description: "Idempotency key; a repeated key returns the first payment" } }
+      properties: { studentId: { type: string }, amount: { $ref: "#/components/schemas/Money" }, methodId: { type: string }, date: { type: string, format: date }, enrollmentId: { type: [string, "null"] }, reference: { type: string, description: "Optional, never asked in the UI (pilot). Older records keep theirs." }, note: { type: string }, kind: { type: string, enum: [payment, refund], default: payment }, requestId: { type: string, description: "Idempotency key; a repeated key returns the first payment" } }
     Payment:
       type: object
       properties:

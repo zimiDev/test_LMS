@@ -28,8 +28,9 @@ export const PERMISSIONS = {
   "lessons.write": "Darslarni yaratish, ko'chirish, bekor qilish",
   "lessons.content": "Mavzu, uy vazifasi va materiallar",
   "attendance.write": "Davomat kiritish va tahrirlash",
+  "attendance.read": "Davomat ko'rsatkichlari, jurnali va hisobotlari",
   "grades.write": "Baho qo'yish",
-  "academic.read": "O'quv ma'lumotlarini ko'rish (jadval, guruhlar, davomat)",
+  "academic.read": "O'quv ma'lumotlarini ko'rish (jadval, guruhlar)",
   "reports.branch": "Filial operatsion hisobotlari",
   "reports.network": "Barcha filiallar o'quv hisobotlari",
   "reports.teacher": "O'z guruhlari natijalari",
@@ -58,14 +59,33 @@ export const LOCKED_GRANTS: Partial<Record<Role, Permission[]>> = { director: ["
 
 export const isFinance = (p: Permission) => FINANCE_PERMISSIONS.includes(p);
 
+/**
+ * Pilot scope (2026-12-02): switched off for these roles whatever the matrix says.
+ *  - Teachers only take attendance: no grades, homework/topics, materials or results screen.
+ *  - Administrators do not see or take attendance.
+ *  - Grading is hidden for everyone.
+ * The data (attendance, grades) is kept; removing an entry here brings the feature back.
+ */
+export const PILOT_REVOKED: Record<Role, Permission[]> = {
+  director: ["grades.write", "lessons.content"],
+  manager: ["grades.write", "lessons.content"],
+  admin: ["attendance.write", "attendance.read", "grades.write", "lessons.content"],
+  teacher: ["grades.write", "lessons.content", "reports.teacher"],
+  student: [],
+};
+/** What a role can really do: the stored matrix minus the hard money lock and the pilot switches. */
+export function effectivePermissions(role: Role, stored: Permission[]): Permission[] {
+  return stored.filter((p) => !(isFinance(p) && FINANCE_LOCKED.includes(role)) && !PILOT_REVOKED[role].includes(p));
+}
+
 /** Default matrix. The director can change it (Sozlamalar → Rollar va huquqlar). */
 export const DEFAULT_ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   director: [
     "students.read", "students.write", "enrollments.write", "courses.write", "groups.write", "teachers.write", "rooms.write", "lessons.write", "academic.read",
-    "reports.network", "reports.branch", "finance.read", "payments.write", "payments.correct", "paymentMethods.manage", "billing.manage",
+    "attendance.read", "reports.network", "reports.branch", "finance.read", "payments.write", "payments.correct", "paymentMethods.manage", "billing.manage",
     "accounting.export", "accounting.approve", "users.manage", "roles.manage", "branches.manage", "settings.manage", "audit.read",
   ],
-  manager: ["students.read", "academic.read", "reports.network"],
+  manager: ["students.read", "academic.read", "attendance.read", "reports.network"],
   admin: [
     "students.read", "students.write", "enrollments.write", "groups.write", "teachers.write", "rooms.write", "lessons.write", "lessons.content",
     "attendance.write", "academic.read", "reports.branch", "finance.read", "payments.write", "payments.correct", "paymentMethods.manage",
@@ -126,23 +146,19 @@ export const NAVIGATION: Record<Role, NavGroup[]> = {
       { label: "To'lovlar", href: "/payments", icon: "wallet" },
       { label: "Qarzdorlar", href: "/debts", icon: "alert" },
       { label: "Dars jadvali", href: "/timetable", icon: "calendar" },
-      { label: "Davomat", href: "/attendance", icon: "check" },
       { label: "Guruhlar", href: "/groups", icon: "layers" },
       { label: "Hisobotlar", href: "/reports", icon: "chart" },
     ] },
     { label: "Boshqaruv", items: [
       { label: "Xonalar", href: "/rooms", icon: "door" },
-      { label: "Qabul navbati", href: "/enrollments", icon: "user-plus" },
+      { label: "Yozilishlar", href: "/enrollments", icon: "user-plus" },
       { label: "Ustozlar", href: "/teachers", icon: "teacher" },
       { label: "Sozlamalar", href: "/settings", icon: "settings" },
     ] },
   ],
   teacher: [
     { items: [
-      { label: "Bugun", href: "/dashboard", icon: "home" },
-      { label: "Jadvalim", href: "/timetable", icon: "calendar" },
-      { label: "Guruhlarim", href: "/groups", icon: "layers" },
-      { label: "Natijalar", href: "/reports", icon: "chart" },
+      { label: "Davomat", href: "/attendance", icon: "check" },
     ] },
   ],
   student: [
@@ -150,8 +166,6 @@ export const NAVIGATION: Record<Role, NavGroup[]> = {
       { label: "Bosh sahifa", href: "/dashboard", icon: "home" },
       { label: "Jadval", href: "/timetable", icon: "calendar" },
       { label: "To'lovlar", href: "/my/payments", icon: "wallet" },
-      { label: "Baholar", href: "/my/progress", icon: "star" },
-      { label: "Uy vazifalari", href: "/my/homework", icon: "clipboard" },
       { label: "Davomat", href: "/my/attendance", icon: "check" },
       { label: "Kurslarim", href: "/my/courses", icon: "book" },
     ] },
@@ -159,4 +173,7 @@ export const NAVIGATION: Record<Role, NavGroup[]> = {
 };
 
 /** Roles whose primary device is a phone: bottom tab bar instead of a sidebar on small screens. */
-export const MOBILE_FIRST: Role[] = ["teacher", "student"];
+export const MOBILE_FIRST: Role[] = ["student"];
+
+/** First screen after sign-in. Teachers go straight to attendance. */
+export const HOME: Record<Role, string> = { director: "/dashboard", manager: "/dashboard", admin: "/dashboard", teacher: "/attendance", student: "/dashboard" };

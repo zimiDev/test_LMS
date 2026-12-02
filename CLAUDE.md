@@ -32,11 +32,22 @@ The complete, independently deployable **LMS frontend** for Kingdom Education: a
 - Brand: purple `#641C6C`, gold `#E8B040` (marks only). Logo `attached_assets/kingdom-logo.png`.
 - Excel: `exceljs`, lazy-loaded (`lib/accountingExcel.ts`, `lib/excel.ts`). Do not add SheetJS back (vulnerable 0.18.x).
 
+## Pilot simplification (v2.2, 2026-12-02)
+
+- Hard pilot layer: `PILOT_REVOKED` + `effectivePermissions` in `app/permissions.ts` (session and every mock request). No grading/lesson content for anyone; admins have no attendance; teachers only attendance.
+- `attendance.read` gates every attendance number, column, tab and report (director, manager). Without it the API nulls `attendanceRate*` and empties `missingAttendance`/`atRisk`. Existing attendance/grade data is never deleted.
+- Teachers land on `/attendance` (`HOME` in permissions.ts) and see only their own lessons.
+- Every student name links to `/students/:id`. There is no student drawer anymore.
+- Payments never ask for a transaction number. Course first: one active course preselected.
+- Recurring schedule: `PUT /groups/{id}/schedule` (no dates). One-off lesson keeps its date.
+- Reports: `GET /reports/section` — one period/branch filter for cards, table and Excel; expenses = missing source.
+- Mock DB version 4 migrates v3 data in place (no reseed).
+
 ## Operational UX rules (v2.1, 2026-12-01)
 
-- Design for the administrator's day: frequent work is one click from where they already are (dashboard quick actions, "To'lov" on every student/debt row, "Davomat" on every started lesson). Targets in `docs/DESIGN.md` → measured by the ui-check *tasks* section; don't regress them.
+- Design for the administrator's day: frequent work is one click from where they already are (dashboard quick actions, "To'lov" on every student/debt row, teacher lesson cards open the attendance sheet). Targets in `docs/DESIGN.md` → measured by the ui-check *tasks* section; don't regress them.
 - Progressive disclosure: required fields first; optional ones folded (registration "Qo'shimcha ma'lumotlar", payment date/note). Rare actions go in the ⋯ menu, not as buttons.
-- Students: `/students/:id` is the full workspace (`features/students/StudentWorkspace.tsx`); the list drawer is the compact view of the same component.
+- Students: `/students/:id` is the only student workspace (`features/students/StudentWorkspace.tsx`).
 - Payments go through `features/finance/PaymentDialog.tsx` only (preview + `requestId` idempotency). Status words come from `ObligationBadge` / `dueText` — never invent new ones.
 - Calendars use `features/timetable/TimeGrid.tsx` (timetable and classrooms share it and the lessons API). No per-cell "+": use `onCreateAt` (hover ghost on free slots).
 - No artificial latency or splash screens. `VITE_MOCK_LATENCY_MS` exists only to test loading states.

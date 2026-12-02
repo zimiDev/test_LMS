@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { keepPreviousData } from "@tanstack/react-query";
+import { Link } from "wouter";
 import { Download, Plus, Printer, RotateCcw } from "lucide-react";
 import type { PaymentRow } from "@/api/contracts";
 import { api } from "@/api/endpoints";
@@ -38,7 +39,7 @@ export default function PaymentsPage() {
 
   const columns: Column<PaymentRow>[] = [
     { key: "d", header: "Sana", cell: (p) => <span className="num whitespace-nowrap">{fmt.date(p.date)}</span>, sortValue: (p) => p.date + p.createdAt },
-    { key: "s", header: "O'quvchi", cell: (p) => <span><RowLink onClick={() => set({ id: p.id })}>{p.studentName}</RowLink><span className="block text-xs text-muted-foreground">{p.studentCode}{multiBranch && ` · ${p.branchName}`}</span></span>, sortValue: (p) => p.studentName },
+    { key: "s", header: "O'quvchi", cell: (p) => <span><Link href={`/students/${p.studentId}`} className="font-semibold hover:text-primary hover:underline">{p.studentName}</Link><span className="block text-xs text-muted-foreground">{p.studentCode}{multiBranch && ` · ${p.branchName}`}</span></span>, sortValue: (p) => p.studentName },
     { key: "c", header: "Kurs", cell: (p) => <span className="text-[13px]">{p.courseName}</span> },
     { key: "m", header: "Usul", cell: (p) => <span className="text-[13px]">{p.methodName}</span> },
     { key: "a", header: "Summa", align: "right", cell: (p) => <span className={p.status === "voided" ? "text-muted-foreground line-through" : ""}><Money value={p.kind === "refund" ? -p.amount : p.amount} tone={p.kind === "refund" ? "debt" : undefined} /></span>, sortValue: (p) => p.amount },

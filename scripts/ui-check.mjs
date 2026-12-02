@@ -4,8 +4,8 @@
  *
  * Starts `vite preview`, signs in as every role and:
  *  1. screenshots each role's screens at desktop / tablet / phone sizes,
- *  2. runs the real workflows (registration + first payment, payment intake, refund guard,
- *     attendance on a phone, timetable drag, course with price, monthly Excel export + file check),
+ *  2. runs the real workflows (registration + first payment, payment intake without a transaction number,
+ *     teacher attendance save → reopen, recurring weekly timetable, sectioned reports + Excel, monthly Excel),
  *  3. proves the manager never sees money (navigation, URLs, on-screen text),
  *  4. sweeps every distinct button on every screen and flags buttons that do nothing,
  *  5. measures load and route timings,
@@ -25,10 +25,10 @@ const PORT = 4179;
 const BASE = `http://localhost:${PORT}`;
 mkdirSync(OUT, { recursive: true });
 
-const SIZES = { desktop: { width: 1440, height: 900 }, tablet: { width: 1024, height: 768 }, phone: { width: 390, height: 844 } };
+const SIZES = { desktop: { width: 1440, height: 900 }, tablet: { width: 768, height: 1024 }, phone: { width: 360, height: 740 } };
 const BAD_TEXT = /\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun|January|February|December|November|Monday|Wednesday|Loading|Search|Close|Previous|Next|undefined|NaN|null)\b|\bM\d{1,2} \d{1,2}\b/;
 const MONEY_TEXT = /so'm|To'lov|Qarz|Tushum|Kvitansiya|Avans|narx/i;
-const report = { screens: [], workflows: [], tasks: [], consoleErrors: [], textProblems: [], deadButtons: [], buttonsChecked: 0, managerLeaks: [], perf: {}, harnessErrors: [] };
+const report = { screens: [], workflows: [], tasks: [], consoleErrors: [], textProblems: [], overflow: [], deadButtons: [], buttonsChecked: 0, managerLeaks: [], perf: {}, harnessErrors: [] };
 const log = (...a) => console.error(`[ui-check] ${a.join(" ")}`);
 // A closed page can reject a pending Playwright promise; record it instead of crashing the whole run.
 process.on("unhandledRejection", (e) => { report.harnessErrors.push(String(e?.message ?? e).split("\n")[0]); });
@@ -66,6 +66,9 @@ async function shot(page, name, path, opts = {}) {
   const text = await page.locator("main").innerText().catch(() => "");
   const bad = text.match(BAD_TEXT);
   if (bad) report.textProblems.push(`${name}: "${bad[0]}"`);
+  // Page-wide horizontal scrolling is a layout bug (tables may scroll inside their own box).
+  const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth).catch(() => 0);
+  if (over > 1) report.overflow.push(`${name}: ${over}px`);
   const file = join(OUT, `${name}.png`);
   await page.screenshot({ path: file, fullPage: !!opts.full });
   report.screens.push(file);
@@ -74,12 +77,19 @@ async function shot(page, name, path, opts = {}) {
 const slug = (p) => p.replace(/[/?=&]+/g, "_").replace(/^_/, "") || "root";
 
 const PLAN = {
-  "director.demo": { desktop: ["/dashboard", "/payments", "/debts", "/accounting", "/students", "/groups", "/timetable?view=week", "/teachers", "/reports", "/settings", "/settings/billing", "/settings/branches", "/settings/calendar", "/settings/users", "/settings/roles", "/settings/general", "/settings/audit", "/courses", "/rooms"], tablet: ["/dashboard", "/debts"], phone: ["/dashboard", "/payments"] },
-  "manager.demo": { desktop: ["/dashboard", "/students", "/groups", "/groups/g-a1", "/timetable?view=week", "/teachers", "/courses", "/reports"], phone: ["/dashboard"] },
-  "admin.demo": { desktop: ["/dashboard", "/students", "/students/s-1", "/students/s-1?tab=money", "/students/s-1?tab=courses", "/payments", "/debts", "/timetable?view=week", "/timetable?view=day", "/attendance", "/groups", "/groups/g-a1", "/enrollments", "/teachers", "/rooms", "/reports", "/reports?view=branch", "/settings", "/settings/billing"], tablet: ["/dashboard", "/timetable?view=week", "/students"], phone: ["/dashboard", "/timetable", "/students", "/payments"] },
-  "teacher.demo": { desktop: ["/dashboard", "/timetable", "/groups", "/reports"], phone: ["/dashboard", "/timetable", "/groups", "/reports"] },
-  "student.demo": { phone: ["/dashboard", "/timetable", "/my/payments", "/my/homework", "/my/progress", "/my/courses", "/my/attendance"], desktop: ["/dashboard", "/my/payments"] },
+  "director.demo": { desktop: ["/dashboard", "/payments", "/debts", "/accounting", "/students", "/students/s-1", "/groups", "/timetable?view=week", "/teachers", "/reports", "/reports?section=attendance", "/reports?section=expenses", "/settings", "/settings/billing", "/settings/branches", "/settings/calendar", "/settings/users", "/settings/roles", "/settings/general", "/settings/audit", "/courses", "/rooms"],
+    tablet: ["/dashboard", "/debts", "/reports?section=payments"], phone: ["/dashboard", "/payments", "/reports"] },
+  "manager.demo": { desktop: ["/dashboard", "/dashboard?branch=b-yun", "/students", "/students/s-1", "/groups", "/groups/g-a1", "/timetable?view=week", "/teachers", "/courses", "/reports", "/reports?section=attendance", "/reports?section=attendance&branch=b-chil"], tablet: ["/dashboard", "/reports"], phone: ["/dashboard", "/reports?section=attendance"] },
+  "admin.demo": { desktop: ["/dashboard", "/students", "/students/s-1", "/students/s-1?tab=money", "/students/s-1?tab=courses", "/payments", "/debts", "/timetable?view=week", "/timetable?view=day", "/groups", "/groups/g-a1", "/enrollments", "/teachers", "/rooms", "/reports", "/reports?section=payments", "/reports?section=debts", "/settings", "/settings/billing"],
+    tablet: ["/dashboard", "/timetable?view=week", "/students", "/students/s-1", "/payments", "/reports"], phone: ["/dashboard", "/timetable", "/students", "/students/s-1", "/payments", "/debts", "/groups/g-a1", "/reports", "/enrollments"] },
+  "teacher.demo": { desktop: ["/attendance"], tablet: ["/attendance"], phone: ["/attendance"] },
+  "student.demo": { phone: ["/dashboard", "/timetable", "/my/payments", "/my/courses", "/my/attendance"], desktop: ["/dashboard", "/my/payments"] },
 };
+/** Pick a course in the payment dialog when the student has several. */
+async function pickCourse(dlg) {
+  const group = dlg.getByRole("radiogroup", { name: "Qaysi kurs uchun" });
+  if (await group.count()) await group.getByRole("radio").first().click();
+}
 
 if (!PERF_ONLY) {
 // ---- 1. screens ----------------------------------------------------------------------
@@ -109,10 +119,10 @@ await workflow("manager: finance is hidden from navigation and blocked by URL", 
     await page.goto(`${BASE}${p}`); await settle(page);
     if (!(await page.getByText("Bu sahifa sizning rolingiz uchun emas").count())) throw new Error(`${p} is not blocked`);
   }
-  await page.goto(`${BASE}/students?id=s-1`); await settle(page);
-  const drawer = await page.locator("[role=dialog]").innerText();
-  if (MONEY_TEXT.test(drawer)) throw new Error(`student card shows money: ${drawer.match(MONEY_TEXT)[0]}`);
-  await shot(page, "flow-manager-student-card");
+  await page.goto(`${BASE}/students/s-1`); await settle(page);
+  const profile = await page.locator("main").innerText();
+  if (MONEY_TEXT.test(profile)) throw new Error(`student profile shows money: ${profile.match(MONEY_TEXT)[0]}`);
+  await shot(page, "flow-manager-student-profile");
   await context.close();
 });
 
@@ -157,16 +167,18 @@ await workflow("admin: existing phone → offer to enroll that student instead o
   await shot(page, "flow-register-duplicate-enroll");
   await context.close();
 });
-await workflow("admin: take a payment in 3 steps from the debtor list and see the list update", async () => {
+await workflow("admin: take a payment (student → course → amount → method) from the debtor list and see the list update", async () => {
   const { context, page } = await session("admin.demo", "desktop");
   await page.goto(`${BASE}/debts`); await settle(page);
   const before = await page.locator("tbody tr").count();
   await page.locator("tbody tr").first().getByRole("button", { name: "To'lov" }).click();
   const dlg = page.locator("[role=dialog]");
   for (const label of ["Qarz", "Oylik to'lov", "To'lov muddati", "Kechikish"]) await dlg.getByText(label, { exact: true }).first().waitFor();
+  await pickCourse(dlg);
   await dlg.getByRole("button", { name: /Qarzni to'liq yopish/ }).click();
   await dlg.getByRole("radio", { name: "Plastik karta (Uzcard/Humo)" }).click();
-  await dlg.getByText("3. Tekshiring va tasdiqlang").waitFor();
+  await dlg.getByText("Tekshiring va saqlang").waitFor();
+  if (await dlg.getByText(/tranzaksiya raqami/i).count()) throw new Error("transaction number field is still shown");
   await dlg.getByText("Qoldiq qarz").waitFor();
   await shot(page, "flow-payment-filled");
   const confirm = dlg.getByRole("button", { name: /^Qabul qilish:/ });
@@ -192,19 +204,77 @@ await workflow("admin: payment intake on a phone validates amount and method", a
   await context.close();
 });
 
-await workflow("admin: student profile — header facts, three main actions, rare actions in a menu", async () => {
+await workflow("admin: Click payment without a transaction number, from the student profile (student preselected)", async () => {
+  const { context, page } = await session("admin.demo", "desktop");
+  await page.goto(`${BASE}/debts`); await settle(page);
+  await page.locator("tbody tr").first().getByRole("link").first().click();
+  await page.waitForURL(/\/students\/[^/?]+/);
+  await settle(page);
+  const debtText = await page.locator("main dl").first().innerText();
+  await page.getByRole("button", { name: "To'lov qabul qilish" }).first().click();
+  const dlg = page.locator("[role=dialog]");
+  if (await dlg.getByPlaceholder(/Ism, telefon/).count()) throw new Error("student is not preselected");
+  await pickCourse(dlg);
+  await dlg.getByPlaceholder("Boshqa summa").fill("50000");
+  await dlg.getByRole("radio", { name: "Click" }).click();
+  if (await dlg.getByText(/tranzaksiya raqami/i).count()) throw new Error("transaction number asked for Click");
+  await shot(page, "flow-profile-payment-click");
+  await dlg.getByRole("button", { name: /^Qabul qilish:/ }).click();
+  await dlg.getByText("To'lov qabul qilindi").first().waitFor({ timeout: 5000 });
+  await dlg.getByRole("button", { name: "Tayyor" }).click();
+  await settle(page);
+  const after = await page.locator("main dl").first().innerText();
+  if (after === debtText) throw new Error("profile balances did not update after the payment");
+  await page.getByText("To'lovlar tarixi").waitFor();
+  await shot(page, "flow-profile-after-payment", null, { full: true });
+  await context.close();
+});
+
+await workflow("admin: student profile — header facts, actions, no attendance or grades", async () => {
   const { context, page } = await session("admin.demo", "desktop");
   await page.goto(`${BASE}/students/s-1`); await settle(page);
   for (const b of ["To'lov qabul qilish", "Kurs qo'shish", "Tahrirlash"]) await page.getByRole("button", { name: b }).first().waitFor();
-  for (const t of ["Umumiy", "Kurslar", "To'lovlar", "Davomat", "Natijalar", "Faoliyat tarixi"]) await page.getByRole("tab", { name: new RegExp(`^${t}`) }).waitFor();
+  for (const t of ["Faol kurslar va guruhlar", "Jami qarz", "Muddati o'tgan", "Keyingi to'lov"]) await page.getByText(t, { exact: true }).first().waitFor();
+  for (const t of ["Umumiy", "To'lovlar", "Kurslar tarixi", "Faoliyat"]) await page.getByRole("tab", { name: new RegExp(`^${t}`) }).waitFor();
+  for (const t of ["Davomat", "Natijalar"]) if (await page.getByRole("tab", { name: t }).count()) throw new Error(`admin profile shows ${t} tab`);
+  if (/baho/i.test(await page.locator("main").innerText())) throw new Error("grades shown to admin");
   await page.getByRole("button", { name: "Boshqa amallar" }).click();
   for (const m of ["Guruhni almashtirish", "O'qishni yakunlash", "Arxivlash"]) await page.getByRole("menuitem", { name: m }).first().waitFor();
   await page.keyboard.press("Escape");
-  await page.getByRole("tab", { name: "Faoliyat tarixi" }).click();
+  await page.getByRole("tab", { name: "Faoliyat" }).click();
   await page.getByText("Ro'yxatga olindi").first().waitFor();
   await shot(page, "flow-profile-history");
-  await page.getByRole("tab", { name: "Kurslar" }).click();
+  await page.getByRole("tab", { name: /Kurslar tarixi/ }).click();
   await shot(page, "flow-profile-courses");
+  await context.close();
+});
+
+await workflow("admin: attendance is gone from navigation, dashboard, students list, groups and URLs", async () => {
+  const { context, page } = await session("admin.demo", "desktop");
+  const nav = await page.locator("aside nav").innerText();
+  if (/Davomat/.test(nav)) throw new Error("nav shows Davomat");
+  if (/Davomat/.test(await page.locator("main").innerText())) throw new Error("dashboard mentions Davomat");
+  await page.goto(`${BASE}/students`); await settle(page);
+  if (await page.getByRole("columnheader", { name: "Davomat" }).count()) throw new Error("students list has Davomat column");
+  await page.goto(`${BASE}/groups/g-a1`); await settle(page);
+  if (/Davomat|baho/i.test(await page.locator("main").innerText())) throw new Error("group detail shows attendance/grades");
+  await page.goto(`${BASE}/attendance`); await settle(page);
+  if (!(await page.getByText("Bu sahifa sizning rolingiz uchun emas").count())) throw new Error("/attendance is not blocked");
+  await page.goto(`${BASE}/enrollments`); await settle(page);
+  if (await page.getByRole("button", { name: /Ariza/ }).count()) throw new Error("application intake still visible");
+  await context.close();
+});
+
+await workflow("every student name opens the same profile (students, debts, payments, groups, enrollments, reports)", async () => {
+  const { context, page } = await session("admin.demo", "desktop");
+  for (const p of ["/students", "/debts", "/payments", "/groups/g-a1", "/enrollments", "/reports?section=students"]) {
+    await page.goto(`${BASE}${p}`); await settle(page);
+    const link = page.locator("main tbody a[href^='/students/']").first();
+    if (p === "/students") await page.locator("main tbody tr").first().locator("td").first().click();
+    else await link.click();
+    await page.waitForURL(/\/students\/[^/?]+/, { timeout: 5000 }).catch(() => { throw new Error(`${p}: name did not open the profile`); });
+    await page.getByText("Faol kurslar va guruhlar").first().waitFor({ timeout: 5000 });
+  }
   await context.close();
 });
 
@@ -223,17 +293,96 @@ await workflow("admin: classroom calendar — hover a free period, add a lesson 
   await shot(page, "flow-rooms-new-lesson");
   await context.close();
 });
-await workflow("teacher: attendance on phone", async () => {
+await workflow("teacher: opens on Attendance with only own lessons; mark → save → reopen shows saved marks", async () => {
   const { context, page } = await session("teacher.demo", "phone");
-  const link = page.locator("a[href^='/lessons/']").first();
+  if (!page.url().endsWith("/attendance")) throw new Error(`teacher landed on ${page.url()}`);
+  await settle(page);
+  const navText = await page.locator("body").innerText();
+  for (const w of ["Baholar", "Uy vazifa", "Materiallar", "Natijalar", "Guruhlarim"]) if (navText.includes(w)) throw new Error(`teacher sees ${w}`);
+  await page.getByText("Bugungi darslar").waitFor();
+  await shot(page, "flow-teacher-attendance-list", null, { full: true });
+  const link = page.locator("main a[href^='/lessons/']").first();
   await link.click();
   await page.getByRole("button", { name: "Hammasi keldi" }).waitFor();
+  if (await page.getByText(/baho|uy vazifa|mavzu/i).count()) throw new Error("lesson sheet still has grade/homework/topic");
+  const first = page.getByRole("radiogroup").first();
+  const label = await first.getAttribute("aria-label");
+  await first.getByRole("radio", { name: "Kelmadi" }).click();
   await shot(page, "flow-teacher-lesson");
-  await page.getByRole("radio", { name: "Kelmadi" }).first().click().catch(() => {});
-  const save = page.getByRole("button", { name: "Saqlash" });
-  if (await save.isEnabled()) { await save.click(); await page.getByText("Saqlandi").first().waitFor({ timeout: 5000 }); }
+  await page.getByRole("button", { name: /^(Saqlash|Qayta saqlash)$/ }).click();
+  await page.getByText("Davomat saqlandi").first().waitFor({ timeout: 5000 });
+  const url = page.url();
+  await page.goto(`${BASE}/attendance`); await settle(page);
+  await page.goto(url); await settle(page);
+  const checked = await page.getByRole("radiogroup", { name: label }).getByRole("radio", { checked: true }).innerText();
+  if (checked.trim() !== "Kelmadi") throw new Error(`after reopen the mark is "${checked}"`);
   await shot(page, "flow-teacher-lesson-saved");
   await context.close();
+});
+
+await workflow("teacher: a failed save keeps the marks and offers retry", async () => {
+  const { context, page } = await session("teacher.demo", "desktop");
+  await page.locator("main a[href^='/lessons/']").first().click();
+  await page.getByRole("button", { name: "Hammasi keldi" }).waitFor();
+  const first = page.getByRole("radiogroup").first();
+  await first.getByRole("radio", { name: "Kechikdi" }).click();
+  // Simulate the server failing: the mock adapter reads localStorage, so make the write throw once.
+  await page.evaluate(() => { const orig = Storage.prototype.setItem; let n = 0; Storage.prototype.setItem = function (k, v) { if (n++ === 0) { Storage.prototype.setItem = orig; throw new Error("Tarmoq xatosi"); } return orig.call(this, k, v); }; });
+  await page.getByRole("button", { name: "Saqlash" }).click();
+  await page.getByText("Saqlanmadi.").first().waitFor({ timeout: 5000 });
+  if ((await first.getByRole("radio", { checked: true }).innerText()).trim() !== "Kechikdi") throw new Error("marks were lost after a failed save");
+  await shot(page, "flow-teacher-save-failed");
+  await page.getByRole("button", { name: "Qayta saqlash" }).click();
+  await page.getByText("Davomat saqlandi").first().waitFor({ timeout: 5000 });
+  await context.close();
+});
+
+await workflow("timetable: recurring weekly form (group, weekdays, start, end, room — no dates) with conflict shown", async () => {
+  const { context, page } = await session("admin.demo", "desktop");
+  await page.goto(`${BASE}/timetable?view=week`); await settle(page);
+  await page.getByRole("button", { name: /Dars qo'shish|Jadvalga qo'shish/ }).first().click();
+  const dlg = page.locator("[role=dialog]");
+  await dlg.getByText("Haftalik jadval").first().waitFor();
+  if (await dlg.locator("input[type=date]").count()) throw new Error("recurring form has a date field");
+  if (await dlg.getByRole("button", { name: /hafta|Oldingi|Keyingi/i }).count()) throw new Error("recurring form has week navigation");
+  await dlg.getByRole("combobox", { name: "Guruh" }).click();
+  await page.getByRole("option").nth(1).click();
+  await dlg.getByText("(guruh ustozi)").waitFor();
+  await dlg.getByText(/Xona, ustoz va guruh bo'sh|Jadval to'qnashuvi/).first().waitFor({ timeout: 5000 });
+  await shot(page, "flow-timetable-weekly-form");
+  await dlg.getByRole("button", { name: "Bir martalik dars" }).click();
+  await dlg.locator("input[type=date]").waitFor();
+  await shot(page, "flow-timetable-once-form");
+  await page.keyboard.press("Escape");
+  await page.getByText(/Xonalar bandligi/).waitFor();
+  await shot(page, "flow-timetable-rooms", null, { full: true });
+  await context.close();
+});
+
+await workflow("reports: sections, shared filters, branch drill-down, Excel with the same filter", async () => {
+  const { context, page } = await session("manager.demo", "desktop");
+  await page.goto(`${BASE}/reports`); await settle(page);
+  const sections = await page.getByRole("navigation", { name: "Hisobot bo'limlari" }).innerText();
+  for (const s of ["To'lovlar", "Qarzlar", "Xarajatlar"]) if (sections.includes(s)) throw new Error(`manager sees ${s} report`);
+  await page.getByRole("button", { name: "Davomat", exact: true }).click(); await settle(page);
+  await page.getByText("Filiallar bo'yicha").waitFor();
+  await page.locator("main table").first().locator("tbody tr").first().click(); await settle(page);
+  if (!page.url().includes("branch=")) throw new Error("branch drill-down did not filter");
+  await shot(page, "flow-reports-manager-branch", null, { full: true });
+  await context.close();
+  const d = await session("director.demo", "desktop");
+  await d.page.goto(`${BASE}/reports?section=payments&period=last`); await settle(d.page);
+  const [download] = await Promise.all([d.page.waitForEvent("download", { timeout: 30000 }), d.page.getByRole("button", { name: "Excel" }).click()]);
+  const file = join(OUT, await download.suggestedFilename());
+  await download.saveAs(file);
+  const wb = new ExcelJS.Workbook(); await wb.xlsx.readFile(file);
+  const ws = wb.worksheets[0];
+  const top = [1, 2, 3].map((i) => String(ws.getRow(i).getCell(1).value ?? ""));
+  if (!top[1].startsWith("Davr:") || !top[2].startsWith("Filial:")) throw new Error(`Excel preamble: ${top.join(" | ")}`);
+  await d.page.goto(`${BASE}/reports?section=expenses`); await settle(d.page);
+  await d.page.getByText("ma'lumot manbasi yo'q").waitFor();
+  await shot(d.page, "flow-reports-expenses-missing");
+  await d.context.close();
 });
 
 await workflow("timetable: select, drag-and-drop move with feedback", async () => {
@@ -326,16 +475,18 @@ await task("To'lov oynasini ochish (o'quvchilar ro'yxatidan)", "admin.demo", "de
 await task("Standart to'lov (oyna ochiq)", "admin.demo", "desktop", "/debts", async (page, act) => {
   await page.locator("tbody tr").first().getByRole("button", { name: "To'lov" }).click();
   const dlg = page.locator("[role=dialog]");
+  const courses = dlg.getByRole("radiogroup", { name: "Qaysi kurs uchun" });
+  if (await courses.count()) await act.click(courses.getByRole("radio").first());
   await act.click(dlg.getByRole("button", { name: /Qarzni to'liq yopish/ }));
   await act.click(dlg.getByRole("radio", { name: "Naqd pul" }));
   await act.click(dlg.getByRole("button", { name: /^Qabul qilish:/ }));
   await dlg.getByText("To'lov qabul qilindi").first().waitFor();
 });
-await task("Bugungi davomatni ochish (bosh sahifadan)", "admin.demo", "desktop", "/dashboard", async (page, act) => {
-  const direct = page.locator("main").getByRole("link", { name: "Davomat", exact: true });
-  if (await direct.count()) await act.click(direct.first());
-  else { await act.click(page.getByRole("navigation", { name: "Asosiy navigatsiya" }).getByRole("link", { name: "Davomat", exact: true })); await act.click(page.locator("main a[href^='/lessons/']").first()); }
-  await page.getByText(/O'quvchilar \(\d+\)/).first().waitFor();
+await task("Ustoz: bugungi darsga davomat (kirgandan keyin)", "teacher.demo", "phone", null, async (page, act) => {
+  await act.click(page.locator("main a[href^='/lessons/']").first());
+  await act.click(page.getByRole("button", { name: "Hammasi keldi" }));
+  await act.click(page.getByRole("button", { name: /^(Saqlash|Qayta saqlash)$/ }));
+  await page.getByText("Davomat saqlandi").first().waitFor();
 });
 await task("Xona bandligini tekshirish (bosh sahifadan)", "admin.demo", "desktop", "/dashboard", async (page, act) => {
   await act.click(page.getByRole("navigation", { name: "Asosiy navigatsiya" }).getByRole("link", { name: "Xonalar", exact: true }));
@@ -364,10 +515,10 @@ await task("Yangi o'quvchi + kurs + birinchi to'lov (bosh sahifadan)", "admin.de
 // ---- 3. dead-button sweep ------------------------------------------------------------------
 const SWEEP = QUICK ? { "admin.demo": ["/dashboard", "/payments", "/debts"] } : {
   "director.demo": ["/dashboard", "/payments", "/debts", "/accounting", "/settings", "/settings/billing", "/settings/branches", "/settings/calendar", "/settings/users", "/settings/roles", "/settings/general", "/courses"],
-  "manager.demo": ["/dashboard", "/students", "/groups", "/teachers", "/reports"],
-  "admin.demo": ["/dashboard", "/students", "/students/s-1", "/payments", "/debts", "/attendance", "/groups", "/enrollments", "/rooms", "/teachers", "/reports", "/timetable?view=week"],
-  "teacher.demo": ["/dashboard", "/groups", "/reports"],
-  "student.demo": ["/dashboard", "/my/payments", "/my/progress", "/my/homework", "/my/courses", "/my/attendance"],
+  "manager.demo": ["/dashboard", "/students", "/students/s-1", "/groups", "/groups/g-a1", "/teachers", "/reports"],
+  "admin.demo": ["/dashboard", "/students", "/students/s-1", "/payments", "/debts", "/groups", "/groups/g-a1", "/enrollments", "/rooms", "/teachers", "/reports", "/timetable?view=week"],
+  "teacher.demo": ["/attendance"],
+  "student.demo": ["/dashboard", "/my/payments", "/my/courses", "/my/attendance"],
 };
 const SKIP = /^(Chiqish|Kirish)$/;
 for (const [user, paths] of Object.entries(SWEEP)) {
@@ -447,5 +598,5 @@ for (const [user, paths] of Object.entries(SWEEP)) {
 await browser.close();
 server.kill();
 writeFileSync(join(OUT, "report.json"), JSON.stringify(report, null, 2));
-console.log(JSON.stringify({ screens: report.screens.length, workflows: report.workflows, tasks: report.tasks, buttonsChecked: report.buttonsChecked, deadButtons: report.deadButtons, managerLeaks: report.managerLeaks, consoleErrors: report.consoleErrors.slice(0, 25), textProblems: report.textProblems, perf: report.perf }, null, 2));
+console.log(JSON.stringify({ screens: report.screens.length, workflows: report.workflows, tasks: report.tasks, buttonsChecked: report.buttonsChecked, deadButtons: report.deadButtons, managerLeaks: report.managerLeaks, overflow: report.overflow, consoleErrors: report.consoleErrors.slice(0, 25), textProblems: report.textProblems, harnessErrors: report.harnessErrors, perf: report.perf }, null, 2));
 process.exit(0);

@@ -63,7 +63,7 @@ The LMS frontend is complete and runs against an in-browser mock (`client/src/mo
 | --- | --- | --- |
 | GET | `/students?q=&groupId=` (… `q` also matches phone digits typed without spaces or +998)&courseId=&filter=new\|risk\|frozen\|debtors&sort=name\|registered\|attendance\|debt&branchId=&page=&pageSize=` | `Paged<StudentRow>`; `account: BalanceSummary` for finance roles |
 | GET | `/students/{id}` | `StudentRow` |
-| POST | `/students` | **Registration** — `RegisterInput { …person, branchId?, enrollments: [{ groupId, startDate, monthlyFee?, discount?, mode? }], firstPayment?: { amount, methodId, date, reference?, enrollmentIndex|null }, applicationId?, allowDuplicate? }` → `{ student, enrollments, payment|null, account, login }`. All-or-nothing. `409` duplicate phone / full group / locked month, `422` validation, `403` first payment without `payments.write`. |
+| POST | `/students` | **Registration** — `RegisterInput { …person, branchId?, enrollments: [{ groupId, startDate, monthlyFee?, discount?, mode? }], firstPayment?: { amount, methodId, date, enrollmentIndex|null }, applicationId?, allowDuplicate? }` → `{ student, enrollments, payment|null, account, login }`. All-or-nothing. `409` duplicate phone / full group / locked month, `422` validation, `403` first payment without `payments.write`. |
 | PATCH | `/students/{id}` | profile fields and `status: active\|archived` (any `account`/`balance` key is ignored). Archiving with an active/frozen enrollment → `422`. |
 | GET | `/students/{id}/progress` | `StudentProgress` |
 | GET | `/students/{id}/account` | `StudentAccount` — `finance.read` in scope, or the student themself |
@@ -79,7 +79,7 @@ The LMS frontend is complete and runs against an in-browser mock (`client/src/mo
 | --- | --- | --- |
 | GET | `/payments?q=&from=&to=&methodId=&kind=payment\|refund&status=active\|voided&studentId=&branchId=&page=&pageSize=` | `Paged<PaymentRow> & { sum, count }` (sum of active, refunds negative) |
 | GET | `/payments/{id}` | `PaymentRow` (receipt data) |
-| POST | `/payments` | `payments.write` (refund: `payments.correct`) — `{ studentId, amount, methodId, date, enrollmentId|null, reference?, note?, kind?, requestId? }` → `{ payment, account }`. **Idempotent by `requestId`**: a repeated request returns the first payment (`repeated: true`) and never creates a second one. `422` amount/method/reference/future date/refund > advance/refund without reason; `409` locked month |
+| POST | `/payments` | `payments.write` (refund: `payments.correct`) — `{ studentId, amount, methodId, date, enrollmentId|null, note?, kind?, requestId? }` → `{ payment, account }`. **Idempotent by `requestId`**: a repeated request returns the first payment (`repeated: true`) and never creates a second one. `422` amount/method/future date/refund > advance/refund without reason; `409` locked month |
 | POST | `/payments/{id}/void` | `payments.correct` — `{ reason }` |
 | POST | `/payments/{id}/correct` | `payments.correct` — `{ reason, amount?, methodId?, date?, reference?, note?, enrollmentId? }` → replacement `PaymentRow` |
 | POST | `/adjustments` | `payments.correct` — `{ studentId, obligationId, amount, reason }` → `Adjustment` |
@@ -115,10 +115,11 @@ Persistence requirements: reports are immutable snapshots once approved (store t
 | GET | `/groups/{id}`, `/groups/{id}/journal` | roster (with `account` for finance roles), journal grid |
 | POST | `/groups/check`, `/groups` | conflicts; create generates 12 weeks of lessons skipping holidays and closed days; `422` outside working hours |
 | PATCH | `/groups/{id}`, POST `/groups/{id}/close` | |
+| PUT | `/groups/{id}/schedule` | `groups.write` or `lessons.write` — recurring weekly pattern `{ days, startTime, endTime, roomId, ignoreConflicts? }`, group teacher, no dates. Replaces lessons from tomorrow without attendance, regenerates 12 weeks → `{ group, lessonsCreated, lessonsRemoved }`; `409` with `Conflict[]` naming the colliding lesson (`date, start, end, label`) |
 | GET | `/lessons?from=&to=&groupId=&teacherId=&status=&branchId=` | `LessonRow[]` |
 | POST, PATCH | `/lessons`, `/lessons/{id}` | `422` outside working hours or on a holiday; `409` conflicts unless `ignoreConflicts` |
 | POST | `/lessons/{id}/cancel`, `/lessons/{id}/restore`, `/lessons/check` | |
-| GET, PUT | `/lessons/{id}/sheet` | attendance window: lesson date … + `attendanceEditDays` |
+| GET, PUT | `/lessons/{id}/sheet` | GET: own lesson (teacher) or `attendance.read`; PUT: `attendance.write` on own lesson, window lesson date … + `attendanceEditDays`. Pilot: grades, topic and homework in the body are ignored (no `grades.write`/`lessons.content`); existing values are kept |
 
 ## Dashboards and reports
 | Method | Path | Permission | Shape |
@@ -127,6 +128,7 @@ Persistence requirements: reports are immutable snapshots once approved (store t
 | GET | `/reports/admin?days=&branchId=` | `reports.branch` or `.network` | `AdminReport` |
 | GET | `/reports/branch?branchId=&months=` | `reports.network` (any) / `reports.branch` (own) | `BranchReport` |
 | GET | `/reports/network?months=` | `reports.network` | `NetworkReport` |
+| GET | `/reports/section?section=&from=&to=&branchId=` | `reports.branch`/`.network` + section rule (attendance → `attendance.read`; payments, debts, expenses → `finance.read`) | `SectionReport`: cards, columns, rows (with `studentId`/`groupId` for links), per-branch breakdown for network roles; `expenses` → `missingSource` (no expense records exist yet); `422` from > to |
 | GET | `/reports/teacher` | `reports.teacher` | `TeacherReport` |
 
 Metric definitions: attendance = (present + late) / (all marks except excused); retention (90 days) = active / (active + terminated in 90 days); room utilization = scheduled hours / (6 × 12 h); occupancy = active enrollments / capacity.

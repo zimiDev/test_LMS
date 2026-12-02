@@ -8,7 +8,6 @@ import { DataTable, ErrorState, Field, Modal, Page, PageHeader, PageLoading, Pan
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Switch } from "@/components/ui/switch";
 import { addDaysIso } from "@/domain/billing";
 import { useBillingSettings, usePaymentMethods } from "@/features/shared/refs";
 
@@ -75,7 +74,6 @@ function Methods() {
   const toggle = useApiMutation((m: PaymentMethod) => api.finance.updateMethod(m.id, { active: !m.active }), { invalidate: ["paymentMethods", "audit"], success: (m) => (m.active ? `${m.name} yoqildi` : `${m.name} o'chirildi`) });
   const columns: Column<PaymentMethod>[] = [
     { key: "n", header: "Usul", cell: (m) => <b>{m.name}</b> },
-    { key: "r", header: "Chek raqami", cell: (m) => (m.needsReference ? "Majburiy" : "Shart emas") },
     { key: "s", header: "Holat", cell: (m) => <Badge variant={m.active ? "success" : "secondary"}>{m.active ? "Ishlatiladi" : "O'chirilgan"}</Badge> },
     { key: "x", header: <span className="sr-only">Amal</span>, align: "right", cell: (m) => <span className="flex justify-end gap-1"><Button size="sm" variant="ghost" onClick={() => setEdit(m)}>Tahrirlash</Button><Button size="sm" variant="ghost" onClick={() => toggle.mutate(m)}>{m.active ? "O'chirish" : "Yoqish"}</Button></span> },
   ];
@@ -89,13 +87,12 @@ function Methods() {
 }
 function MethodForm({ method, onClose }: { method: PaymentMethod | null | undefined; onClose: () => void }) {
   const open = method !== undefined;
-  const [f, setF] = useState({ name: "", needsReference: false });
-  useEffect(() => { if (open) setF(method ? { name: method.name, needsReference: method.needsReference } : { name: "", needsReference: false }); }, [open, method]);
+  const [f, setF] = useState({ name: "" });
+  useEffect(() => { if (open) setF({ name: method?.name ?? "" }); }, [open, method]);
   const save = useApiMutation(() => (method ? api.finance.updateMethod(method.id, f) : api.finance.createMethod(f)), { invalidate: ["paymentMethods", "audit"], success: "Saqlandi", onSuccess: onClose });
   return (
     <Modal open={open} onClose={onClose} title={method ? method.name : "Yangi to'lov usuli"} footer={<><Button variant="outline" onClick={onClose}>Bekor qilish</Button><Button disabled={!f.name.trim() || save.isPending} onClick={() => save.mutate(undefined)}>Saqlash</Button></>}>
       <Field label="Nomi" required><Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Masalan: Uzum Bank" /></Field>
-      <label className="flex items-center gap-3 text-[13px] font-semibold"><Switch checked={f.needsReference} onCheckedChange={(v) => setF({ ...f, needsReference: v })} />Chek yoki tranzaksiya raqami majburiy</label>
     </Modal>
   );
 }

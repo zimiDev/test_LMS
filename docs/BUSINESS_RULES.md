@@ -79,7 +79,7 @@ An obligation is one month's charge of one enrollment. It is recomputed on every
 
 ## 3. Payments and allocation
 
-1. A payment: amount (integer > 0), date (≤ today, not in a locked month), method (active), reference number when the method requires it, optional course, note. Receipt `KV-<year>-<6 digits>` and transaction `TX-<6 digits>` are generated; the administrator who recorded it is stored.
+1. A payment: amount (integer > 0), date (≤ today, not in a locked month), method (active), course (preselected when the student has one active course; with several, the administrator picks one or chooses "Barcha kurslar bo'yicha" = rule 2.2), optional note. **No transaction/cheque number is asked for any method** (pilot decision 2026-12-02); `reference` stays an optional API field and older payments keep theirs. Receipt `KV-<year>-<6 digits>` and transaction `TX-<6 digits>` are generated; the administrator who recorded it is stored.
 2. **Allocation**, processed by payment date:
    1. a payment marked for a course first closes that course's started months, oldest first;
    2. the rest — and every payment without a course — closes the oldest started month of any course (ties: due date, period start, enrollment);
@@ -149,13 +149,19 @@ These are **not** resolved by Kingdom Education yet. Each is either a configurab
 
 1. Each branch has working days and hours. Lessons and groups outside them are refused (422).
 2. Adding a holiday cancels that day's scheduled lessons (reason `Bayram: <name>`); removing it restores those lessons when no conflict exists. New groups skip holidays and closed days.
-3. Teacher, room (except online rooms) and group double-booking is a conflict (409) unless explicitly forced from the timetable.
+3. Teacher, room (except online rooms) and group double-booking is a conflict (409) unless explicitly forced from the timetable. The form names the colliding lesson (date, time, group).
+4. **Recurring weekly schedule** (`PUT /groups/{id}/schedule`): group, weekdays, start, end, room; the group's own teacher. No dates: it applies from tomorrow — future lessons of the group without attendance are removed and 12 weeks are regenerated. A single date is chosen only for a one-off lesson.
 
 ## 8. Attendance and grades
 
 1. Editable from the lesson date up to `attendanceEditDays` days later; never for future or cancelled lessons.
-2. Teachers edit their own lessons; administrators edit attendance in their branch but cannot change grades; managers read only.
-3. Grades 1…`gradeScale` (default 12); absent students have no grade.
+2. **Pilot:** only teachers mark attendance, only on their own lessons. Administrators neither mark nor see attendance. Directors and managers read it (dashboards, lesson sheets, Hisobotlar → Davomat).
+3. **Pilot:** grading, topics, homework and materials are hidden. Grades 1…`gradeScale` stay in the data model; existing grades and homework are preserved and not changed by attendance saves.
+4. A failed save keeps the teacher's marks on screen; saving again is safe (the sheet is replaced as a whole).
+
+## 8.1 Reports (Hisobotlar)
+
+Sections: students & enrollments · courses & groups · schedule & completed lessons · attendance (director, manager) · payments, debts, expenses (finance roles). One period (default: this month) and one branch filter drive the cards, the table and the Excel file (which repeats period and branch at the top). Network roles see a per-branch table and drill into a branch. **Expenses have no data source yet** — the section says so instead of showing zeros.
 
 ## 9. History and audit
 

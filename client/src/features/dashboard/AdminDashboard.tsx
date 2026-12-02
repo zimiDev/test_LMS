@@ -5,7 +5,7 @@
  */
 import { useState } from "react";
 import { Link, useLocation } from "wouter";
-import { AlertTriangle, CalendarDays, ClipboardCheck, DoorOpen, TrendingDown, UserPlus, Users, Wallet } from "lucide-react";
+import { AlertTriangle, CalendarDays, DoorOpen, TrendingDown, UserPlus, Wallet } from "lucide-react";
 import type { DebtRow, LessonRow } from "@/api/contracts";
 import { api } from "@/api/endpoints";
 import { useApi } from "@/api/hooks";
@@ -39,16 +39,15 @@ function Counter({ label, value, href, tone }: { label: string; value: React.Rea
 }
 
 function PayList({ rows, onPay, empty }: { rows: DebtRow[]; onPay: (id: string) => void; empty: string }) {
-  const [, navigate] = useLocation();
   if (!rows.length) return <EmptyState title={empty} />;
   return (
     <ul className="divide-y text-[13px]">
       {rows.map((r) => (
         <li key={r.studentId} className="flex items-center gap-3 px-4 py-2.5">
-          <button type="button" className="min-w-0 flex-1 text-left" onClick={() => navigate(`/students/${r.studentId}?tab=money`)}>
-            <b className="block truncate hover:text-primary">{r.studentName}</b>
+          <span className="min-w-0 flex-1">
+            <Link href={`/students/${r.studentId}`} className="block truncate font-bold hover:text-primary hover:underline">{r.studentName}</Link>
             <span className="block truncate text-xs text-muted-foreground">{r.courses || r.groups} · <span className={r.overdueDays ? "font-semibold text-destructive" : ""}>{dueText(r.oldestDueDate, r.overdueDays)}</span>{r.partial && " · qisman"}</span>
-          </button>
+          </span>
           <Money value={r.overdue || r.debt || r.nextDueAmount} tone={r.overdue ? "debt" : undefined} className="text-[13px]" />
           <Button size="sm" onClick={() => onPay(r.studentId)}>To'lov</Button>
         </li>
@@ -67,14 +66,13 @@ export default function AdminDashboard() {
   const [tab, setTab] = useState<PayTab>("overdue");
   const now = new Date().toTimeString().slice(0, 5);
   const fin = data?.finance;
-  const attention = (data?.missingAttendance.length ?? 0) + (data?.conflicts.length ?? 0) + (data?.atRisk.length ?? 0) + (data?.newApplications ? 1 : 0);
+  const attention = data?.conflicts.length ?? 0;
 
   const lessonColumns: Column<LessonRow>[] = [
     { key: "time", header: "Vaqt", cell: (l) => <span className="num font-semibold">{l.start}–{l.end}</span> },
     { key: "group", header: "Guruh", cell: (l) => <span><b>{l.groupName}</b><span className="block text-xs text-muted-foreground">{l.courseName}</span></span> },
     { key: "teacher", header: "Ustoz · xona", cell: (l) => <span>{l.teacherName}<span className="block text-xs text-muted-foreground">{l.roomName} · {l.studentCount} o'quvchi</span></span> },
-    { key: "state", header: "Holat", cell: (l) => l.attendanceTaken ? <Badge variant="success">Davomat bor</Badge> : l.start <= now && now < l.end ? <Badge variant="gold">Hozir</Badge> : l.end <= now ? <Badge variant="warning">Davomat kerak</Badge> : <StatusBadge kind="lesson" value={l.status} /> },
-    { key: "act", header: <span className="sr-only">Amal</span>, align: "right", cell: (l) => l.start <= now ? <Button asChild size="sm" variant={l.attendanceTaken ? "ghost" : "default"}><Link href={`/lessons/${l.id}`}>{l.attendanceTaken ? "Ko'rish" : "Davomat"}</Link></Button> : null },
+    { key: "state", header: "Holat", cell: (l) => l.status === "cancelled" ? <StatusBadge kind="lesson" value="cancelled" /> : l.start <= now && now < l.end ? <Badge variant="gold">Hozir</Badge> : l.end <= now ? <Badge variant="secondary">Tugadi</Badge> : <StatusBadge kind="lesson" value="scheduled" /> },
   ];
 
   return (
@@ -96,7 +94,6 @@ export default function AdminDashboard() {
             {fin && <Counter label="Bugun qabul qilindi" value={<>{fmt.amount(fin.receivedToday)} <span className="text-xs font-normal text-muted-foreground">so'm · {fin.paymentsToday} ta</span></>} href="/payments?period=today" />}
             {fin && <Counter label="To'lovi kechikkan" value={fin.overdueDebtors} href="/debts" tone={fin.overdueDebtors ? "danger" : undefined} />}
             {fin && <Counter label="Bugun to'lashi kerak" value={fin.dueTodayCount} href="/debts?filter=today" tone={fin.dueTodayCount ? "warning" : undefined} />}
-            <Counter label="Davomat kiritilmagan" value={data?.missingAttendance.length ?? "…"} href="/attendance" tone={data?.missingAttendance.length ? "warning" : undefined} />
             <Counter label="Yangi o'quvchilar (7 kun)" value={data?.newRegistrations7d ?? "…"} href="/students?filter=new" />
             <Counter label="To'qnashuvlar" value={data?.conflicts.length ?? "…"} href="/timetable" tone={data?.conflicts.length ? "danger" : undefined} />
           </section>
@@ -104,7 +101,7 @@ export default function AdminDashboard() {
           <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_420px]">
             <div className="flex min-w-0 flex-col gap-4">
               <Panel title={`Bugungi darslar${data ? ` (${data.todayLessons.length})` : ""}`} actions={<Button asChild size="sm" variant="ghost"><Link href="/timetable?view=day">Kun jadvali</Link></Button>}>
-                <DataTable caption="Bugungi darslar" columns={lessonColumns} rows={data?.todayLessons} loading={isLoading} rowKey={(l) => l.id} empty={<EmptyState title="Bugun dars yo'q" />} />
+                <DataTable caption="Bugungi darslar" columns={lessonColumns} rows={data?.todayLessons} loading={isLoading} rowKey={(l) => l.id} onRowClick={(l) => navigate(`/timetable?view=day&date=${l.date}&lesson=${l.id}`)} empty={<EmptyState title="Bugun dars yo'q" />} />
               </Panel>
               {fin && (
                 <Panel title="To'lovlar" actions={<Segmented<PayTab> label="To'lov ro'yxati" value={tab} onChange={setTab} options={[{ value: "overdue", label: `Kechikkan (${fin.overdueDebtors})` }, { value: "today", label: `Bugun (${fin.dueTodayCount})` }, { value: "upcoming", label: `Yaqin kunlarda (${fin.dueSoon})` }]} />}>
@@ -117,30 +114,21 @@ export default function AdminDashboard() {
             </div>
 
             <aside className="flex min-w-0 flex-col gap-4">
-              <Panel title={`E'tibor kerak${attention ? ` (${attention})` : ""}`}>
+              <Panel title={`Jadval to'qnashuvlari${attention ? ` (${attention})` : ""}`}>
                 {isLoading ? <div className="flex flex-col gap-3 p-4"><Skeleton /><Skeleton className="w-2/3" /></div> : (
                   <ul className="divide-y text-[13px]">
-                    {data!.missingAttendance.slice(0, 4).map((l) => (
-                      <li key={l.id}><Link href={`/lessons/${l.id}`} className="flex gap-2.5 px-4 py-2.5 hover:bg-muted"><ClipboardCheck className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden />
-                        <span className="min-w-0 flex-1"><b>Davomat kiritilmagan</b> · {l.groupName}<span className="block text-xs text-muted-foreground">{l.teacherName} · {fmt.relative(l.date)}, {l.start}</span></span></Link></li>
-                    ))}
                     {data!.conflicts.slice(0, 3).map((c) => (
                       <li key={c.a.id + c.b.id}><button type="button" onClick={() => navigate(`/timetable?date=${c.a.date}&lesson=${c.a.id}`)} className="flex w-full gap-2.5 px-4 py-2.5 text-left hover:bg-muted"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" aria-hidden />
                         <span><b className="text-destructive">Jadval to'qnashuvi</b> · {c.a.groupName} va {c.b.groupName}<span className="block text-xs text-muted-foreground">{fmt.weekdayFirst(c.a.date)}, {c.a.start}</span></span></button></li>
                     ))}
-                    {data!.atRisk.slice(0, 4).map((s) => (
-                      <li key={s.studentId + s.groupName}><button type="button" onClick={() => navigate(`/students/${s.studentId}`)} className="flex w-full gap-2.5 px-4 py-2.5 text-left hover:bg-muted"><Users className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden />
-                        <span><b>{s.name}</b> · davomat {s.attendanceRate}%<span className="block text-xs text-muted-foreground">{s.groupName} · so'nggi 30 kun</span></span></button></li>
-                    ))}
-                    {data!.newApplications > 0 && <li><Link href="/enrollments" className="flex gap-2.5 px-4 py-2.5 hover:bg-muted"><UserPlus className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden /><span><b>{data!.newApplications} ta yangi ariza</b><span className="block text-xs text-muted-foreground">Guruhga joylashtirilmagan</span></span></Link></li>}
-                    {!attention && <li><EmptyState title="Hammasi joyida" /></li>}
+                    {!attention && <li><EmptyState title="To'qnashuv yo'q" /></li>}
                   </ul>
                 )}
               </Panel>
               <Panel title="Yangi o'quvchilar" actions={<Link href="/students?filter=new" className="text-[13px] font-semibold text-primary">Barchasi</Link>}>
                 {isLoading ? <div className="p-4"><Skeleton /></div> : data!.newStudents.length ? (
                   <ul className="divide-y text-[13px]">{data!.newStudents.slice(0, 5).map((s) => (
-                    <li key={s.id}><button type="button" onClick={() => navigate(`/students/${s.id}`)} className="flex w-full justify-between gap-2 px-4 py-2 text-left hover:bg-muted"><span className="min-w-0"><b className="block truncate">{s.name}</b><span className="block truncate text-xs text-muted-foreground">{s.code} · {s.groups || "Guruhsiz"}</span></span><span className="shrink-0 text-xs text-muted-foreground">{fmt.relative(s.registeredAt)}</span></button></li>
+                    <li key={s.id}><Link href={`/students/${s.id}`} className="flex w-full justify-between gap-2 px-4 py-2 text-left hover:bg-muted"><span className="min-w-0"><b className="block truncate">{s.name}</b><span className="block truncate text-xs text-muted-foreground">{s.code} · {s.groups || "Guruhsiz"}</span></span><span className="shrink-0 text-xs text-muted-foreground">{fmt.relative(s.registeredAt)}</span></Link></li>
                   ))}</ul>
                 ) : <EmptyState title="7 kunda yangi o'quvchi yo'q" />}
               </Panel>

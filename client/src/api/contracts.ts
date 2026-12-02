@@ -179,7 +179,8 @@ export interface AttendanceRecord { studentId: ID; mark: AttendanceMark; grade: 
 export interface LessonSheet { lesson: LessonRow; students: (Person & { id: ID })[]; records: AttendanceRecord[]; editable: boolean }
 
 export type ConflictKind = "teacher" | "room" | "group";
-export interface Conflict { kind: ConflictKind; lessonId: ID; label: string }
+/** `date`/`start`/`end` identify the conflicting lesson so forms can show it. */
+export interface Conflict { kind: ConflictKind; lessonId: ID; label: string; date: string; start: string; end: string }
 
 export interface Material { id: ID; courseId: ID; title: string; url: string; kind: "link" | "file"; addedAt: string }
 
@@ -215,7 +216,8 @@ export interface BillingSettings {
   roundTo: 1 | 100 | 1000;
 }
 
-export interface PaymentMethod { id: ID; name: string; active: boolean; /** e.g. card/transfer: ask for a reference number */ needsReference: boolean }
+/** Payment methods never require a transaction number (pilot decision 2026-12-02). */
+export interface PaymentMethod { id: ID; name: string; active: boolean }
 
 export type ObligationStatus = "paid" | "partial" | "pending" | "overdue" | "frozen" | "upcoming";
 /** One monthly charge of one enrollment. Always computed, never stored or edited by hand. */
@@ -260,6 +262,7 @@ export interface Payment {
   amount: Money;
   date: string;
   methodId: ID;
+  /** Optional transaction/receipt number. Not asked for new payments; kept on older records. */
   reference: string;
   note: string;
   createdAt: string;
@@ -340,7 +343,7 @@ export interface FinanceSummary {
 
 // ---- monthly accounting report (FINANCE) -------------------------------------------
 export type ColumnType = "text" | "id" | "money" | "date" | "int" | "pct" | "datetime";
-export interface SheetColumn { key: string; label: string; type: ColumnType; width?: number }
+export interface SheetColumn { key: string; label: string; type: ColumnType; width?: number; /** Screen only: the cell links to the record whose id is in `${link}Id` (e.g. studentId). */ link?: "student" | "group" }
 export type SheetRow = Record<string, string | number | null>;
 export interface ReportSheet { code: string; name: string; title: string; columns: SheetColumn[]; rows: SheetRow[]; /** Keys summed in the totals row. */ totalKeys: string[] }
 export interface ReconciliationCheck { id: string; label: string; expected: Money; actual: Money; ok: boolean }
@@ -441,6 +444,28 @@ export interface StudentProgress {
   }[];
   attendance: { date: string; courseName: string; mark: AttendanceMark; topic: string }[];
   homework: { lessonId: ID; date: string; courseName: string; text: string; due: string }[];
+}
+
+// ---- Operational report sections (GET /reports/section) -----------------------------
+export type ReportSectionKey = "students" | "courses" | "lessons" | "attendance" | "payments" | "debts" | "expenses";
+export interface ReportCard { key: string; label: string; value: number | null; kind: "int" | "money" | "pct"; hint?: string; tone?: "danger" | "warning" | "success" }
+/**
+ * One report section for a period and branch scope. Cards, the detail table and the
+ * Excel export all come from the same filters. `branches` is the consolidated view
+ * (one row per branch, same figures as the cards) when no branch is selected.
+ */
+export interface SectionReport {
+  section: ReportSectionKey;
+  from: string;
+  to: string;
+  /** null = all branches the caller may see. */
+  branchId: ID | null;
+  cards: ReportCard[];
+  columns: SheetColumn[];
+  rows: SheetRow[];
+  branches: { columns: SheetColumn[]; rows: SheetRow[] } | null;
+  /** Set when the system has no data source for this report yet. */
+  missingSource?: string;
 }
 
 /** Everything the student's own cabinet needs about money. */

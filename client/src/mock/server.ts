@@ -6,10 +6,11 @@
  * the demo behaves like the real system. This is a UI simulation, not security.
  * Business rules: docs/BUSINESS_RULES.md. Contract: docs/API_CONTRACTS.md.
  */
-import { BRANCH_PINNED, FINANCE_LOCKED, LOCKED_GRANTS, PERMISSIONS, ROLES, isFinance, type Permission, type Role } from "@/app/permissions";
+import { BRANCH_PINNED, FINANCE_LOCKED, LOCKED_GRANTS, PERMISSIONS, ROLES, effectivePermissions, isFinance, type Permission, type Role } from "@/app/permissions";
 import type {
   AdminDashboard, AdminReport, AttendanceRecord, BillingSettings, BranchReport, Conflict, ConflictKind, DebtRow, Discount, Enrollment, FinanceSummary, Group, GroupRow,
-  Lesson, LessonRow, MonthlyReport, MonthlyReportSummary, NetworkReport, Paged, Payment, PaymentRow, Person, Session, Student, StudentAccount, StudentProgress, StudentRow,
+  Lesson, LessonRow, MonthlyReport, MonthlyReportSummary, NetworkReport, Paged, Payment, PaymentRow, Person, ReportCard, ReportSectionKey, SectionReport, Session, SheetColumn, SheetRow,
+  Student, StudentAccount, StudentProgress, StudentRow,
   TeacherReport, TeacherRow, User,
 } from "@/api/contracts";
 import { ApiError } from "@/api/client";
@@ -29,9 +30,20 @@ function getDb(): MockDb {
   try {
     const raw = store()?.getItem(STORAGE_KEY);
     const parsed = raw ? (JSON.parse(raw) as MockDb) : null;
-    if (parsed?.version === MOCK_DB_VERSION) return (db = parsed);
+    if (parsed && migrate(parsed)) return (db = parsed);
   } catch { /* corrupted storage: reseed */ }
   return (db = buildSeed());
+}
+/** Upgrades a stored demo database in place so existing records (attendance, grades, payments…) survive. */
+function migrate(data: MockDb): boolean {
+  if (data.version === MOCK_DB_VERSION) return true;
+  if (data.version !== 3) return false;
+  // v4 (pilot 2026-12-02): attendance reporting is its own permission; payment methods no longer require a transaction number.
+  (["director", "manager"] as const).forEach((r) => { const p = data.rolePermissions[r]; if (p && !p.includes("attendance.read")) p.push("attendance.read"); });
+  data.paymentMethods = data.paymentMethods.map(({ id, name, active }) => ({ id, name, active }));
+  data.version = MOCK_DB_VERSION;
+  try { store()?.setItem(STORAGE_KEY, JSON.stringify(data)); } catch { /* keep in memory */ }
+  return true;
 }
 function persist() { invalidateLedger(); try { store()?.setItem(STORAGE_KEY, JSON.stringify(getDb())); } catch { /* quota: keep in memory */ } }
 
@@ -57,9 +69,9 @@ type Ctx = { user: User; perms: Set<Permission> };
 function context(token?: string): Ctx {
   const user = token?.startsWith("mock-") ? getDb().users.find((u) => u.id === token.slice(5) && u.active) : undefined;
   if (!user) return fail(401, "Sessiya tugagan. Qaytadan kiring.");
-  return { user, perms: new Set(getDb().rolePermissions[user.role] ?? []) };
+  return { user, perms: new Set(effectivePermissions(user.role, getDb().rolePermissions[user.role] ?? [])) };
 }
-const can = (ctx: Ctx, ...perms: Permission[]) => perms.some((p) => ctx.perms.has(p) && !(isFinance(p) && FINANCE_LOCKED.includes(ctx.user.role)));
+const can = (ctx: Ctx, ...perms: Permission[]) => perms.some((p) => ctx.perms.has(p));
 const need = (ctx: Ctx, ...perms: Permission[]) => { if (!can(ctx, ...perms)) fail(403, "Bu amal uchun huquqingiz yo'q."); };
 const isRole = (ctx: Ctx, ...roles: Role[]) => roles.includes(ctx.user.role);
 
@@ -102,6 +114,16 @@ const FINANCE_KEYS = new Set(["monthlyFee", "priceHistory", "billing", "account"
 function redact(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(redact);
   if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).filter(([k]) => !FINANCE_KEYS.has(k)).map(([k, v]) => [k, redact(v)]));
+  return value;
+}
+
+// ---- attendance hiding (pilot: administrators do not see attendance) ----------------------
+const ATTENDANCE_NULL = new Set(["attendanceRate", "attendanceRate7d", "attendanceOnTime"]);
+const ATTENDANCE_EMPTY = new Set(["missingAttendance", "atRisk"]);
+/** Staff without `attendance.read` get attendance figures as null/empty (shapes stay valid). Teachers and students read their own. */
+function hideAttendance(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(hideAttendance);
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, ATTENDANCE_NULL.has(k) ? null : ATTENDANCE_EMPTY.has(k) ? [] : hideAttendance(v)]));
   return value;
 }
 
@@ -179,7 +201,7 @@ function conflictsFor(candidate: Pick<Lesson, "date" | "start" | "end" | "teache
     if (l.roomId === candidate.roomId && !room?.online) kinds.push("room");
     if (l.groupId === candidate.groupId) kinds.push("group");
     const r = lessonRow(l);
-    kinds.forEach((kind) => out.push({ kind, lessonId: l.id, label: `${r.groupName} · ${r.teacherName} · ${r.roomName} · ${l.start}–${l.end}` }));
+    kinds.forEach((kind) => out.push({ kind, lessonId: l.id, label: `${r.groupName} · ${r.teacherName} · ${r.roomName} · ${l.start}–${l.end}`, date: l.date, start: l.start, end: l.end }));
   });
   return out;
 }
@@ -261,7 +283,8 @@ export function handleMockRequest<T>(req: MockRequest): T {
   const result = route(req);
   let ctx: Ctx | null = null;
   try { ctx = req.token ? context(req.token) : null; } catch { ctx = null; }
-  const safe = ctx && !can(ctx, "finance.read") && !isRole(ctx, "student") ? redact(result) : result;
+  let safe = ctx && !can(ctx, "finance.read") && !isRole(ctx, "student") ? redact(result) : result;
+  if (ctx && !can(ctx, "attendance.read") && !isRole(ctx, "teacher", "student")) safe = hideAttendance(safe);
   return clone(safe) as T;
 }
 
@@ -348,7 +371,7 @@ function route({ method, path, query, body, token }: MockRequest): unknown {
 }
 
 function session(user: User): Session {
-  const perms = (getDb().rolePermissions[user.role] ?? []).filter((p) => !(isFinance(p) && FINANCE_LOCKED.includes(user.role)));
+  const perms = effectivePermissions(user.role, getDb().rolePermissions[user.role] ?? []);
   return { token: `mock-${user.id}`, user: clone(user), permissions: clone(perms) };
 }
 function paged<T>(items: T[], query: Record<string, unknown>): Paged<T> {
@@ -721,7 +744,7 @@ function groupsRoute(ctx: Ctx, method: string, id: string | undefined, sub: stri
     const roster = data.enrollments.filter((e) => e.groupId === g!.id && e.status !== "terminated" && e.status !== "completed").map((e) => ({ ...studentRow(byId(data.students, e.studentId)!, money), enrollmentId: e.id, enrollmentStatus: e.status }));
     return { ...groupRow(g!), roster: roster.sort((a, b) => fullName(a).localeCompare(fullName(b))) };
   }
-  need(ctx, "groups.write");
+  if (method === "PUT" && sub === "schedule") need(ctx, "groups.write", "lessons.write"); else need(ctx, "groups.write");
   if (method === "POST" && !id) {
     required(body, { name: "Nomi", courseId: "Kurs", teacherId: "Ustoz", roomId: "Xona", startTime: "Boshlanish vaqti", startDate: "Boshlanish sanasi" });
     if (!Array.isArray(body.days) || !body.days.length) fail(422, "Dars kunlarini tanlang");
@@ -743,6 +766,7 @@ function groupsRoute(ctx: Ctx, method: string, id: string | undefined, sub: stri
   }
   const g = byId(data.groups, id ?? "") ?? fail(404, "Guruh topilmadi");
   if (!inBranch(branchScope(ctx), g!.branchId)) fail(403, "Boshqa filial guruhi");
+  if (sub === "schedule" && method === "PUT") return setSchedule(ctx, g!, body);
   if (sub === "close") {
     g!.status = "closed"; g!.endDate = todayIso();
     data.lessons.filter((l) => l.groupId === g!.id && l.date > todayIso() && l.status === "scheduled").forEach((l) => { l.status = "cancelled"; l.cancelReason = "Guruh yopildi"; });
@@ -753,6 +777,36 @@ function groupsRoute(ctx: Ctx, method: string, id: string | undefined, sub: stri
   Object.assign(g, pick(body, ["name", "teacherId", "roomId", "capacity"]));
   if (before.teacherId !== g!.teacherId || before.roomId !== g!.roomId) data.lessons.filter((l) => l.groupId === g!.id && l.date >= todayIso() && l.status === "scheduled").forEach((l) => { l.teacherId = g!.teacherId; l.roomId = g!.roomId; });
   audit(ctx, "group.update", "group", g!.id, g!.name); persist(); return g;
+}
+/**
+ * Recurring weekly schedule: weekdays + start/end time + room; the group's own teacher teaches.
+ * Applies from tomorrow: future lessons without attendance are replaced, past and recorded lessons stay.
+ */
+function setSchedule(ctx: Ctx, g: Group, body: any) {
+  const data = getDb();
+  const days: number[] = Array.isArray(body?.days) ? [...new Set<number>(body.days.map(Number))].filter((d) => d >= 1 && d <= 7).sort() : [];
+  if (!days.length) fail(422, "Dars kunlarini tanlang");
+  if (!TIME.test(body?.startTime ?? "") || !TIME.test(body?.endTime ?? "") || body.startTime >= body.endTime) fail(422, "Tugash vaqti boshlanishdan keyin bo'lsin");
+  const room = byId(data.rooms, body?.roomId ?? "") ?? fail(422, "Xonani tanlang");
+  if (room!.branchId !== g.branchId) fail(422, "Xona guruh filialida bo'lishi kerak");
+  if (g.status !== "active") fail(422, "Guruh yopilgan");
+  assertWorkingTime(g.branchId, null, body.startTime, body.endTime);
+  const closed = days.filter((d) => !byId(data.branches, g.branchId)!.workingHours.days.includes(d));
+  if (closed.length) fail(422, "Tanlangan kunlarning ba'zisida filial ishlamaydi.");
+  const toMinutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+  const durationMinutes = toMinutes(body.endTime) - toMinutes(body.startTime);
+  const tomorrow = isoDate(addDays(new Date(), 1));
+  const conflicts = checkGroup({ teacherId: g.teacherId, roomId: room!.id, days, startTime: body.startTime, durationMinutes, startDate: tomorrow, excludeGroupId: g.id });
+  if (conflicts.length && !body.ignoreConflicts) fail(409, `Jadval to'qnashuvi: ${conflicts[0].label}`);
+  const keep = (l: Lesson) => l.groupId !== g.id || l.date < tomorrow || l.attendanceTaken || !!data.attendance[l.id]?.length;
+  const before = data.lessons.length;
+  data.lessons = data.lessons.filter(keep);
+  const removed = before - data.lessons.length;
+  Object.assign(g, { days, startTime: body.startTime, durationMinutes, roomId: room!.id });
+  const lessons = generateLessons(g, tomorrow);
+  data.lessons.push(...lessons);
+  audit(ctx, "group.schedule", "group", g.id, `${g.name}: ${days.join(",")} ${body.startTime}–${body.endTime}, ${room!.name}; ${lessons.length} dars`); persist();
+  return { group: g, lessonsCreated: lessons.length, lessonsRemoved: removed };
 }
 function checkGroup(body: any): Conflict[] {
   if (!body?.teacherId || !body?.roomId || !body?.startTime || !Array.isArray(body?.days)) return [];
@@ -777,18 +831,20 @@ function lessonsRoute(ctx: Ctx, method: string, id: string | undefined, sub: str
   }
   if (method === "GET" && !id) {
     const groupIds = new Set(visibleGroups(ctx, query.branchId).map((g) => g.id));
-    return data.lessons.filter((l) => groupIds.has(l.groupId) && (!query.from || l.date >= query.from) && (!query.to || l.date <= query.to) && (!query.groupId || l.groupId === query.groupId) && (!query.teacherId || l.teacherId === query.teacherId) && (!query.status || l.status === query.status))
+    // Teachers see only the lessons assigned to them.
+    const mineOnly = isRole(ctx, "teacher");
+    return data.lessons.filter((l) => groupIds.has(l.groupId) && (!mineOnly || l.teacherId === ctx.user.personId) && (!query.from || l.date >= query.from) && (!query.to || l.date <= query.to) && (!query.groupId || l.groupId === query.groupId) && (!query.teacherId || l.teacherId === query.teacherId) && (!query.status || l.status === query.status))
       .map(lessonRow).sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
   }
   const lesson = byId(data.lessons, id ?? "") ?? fail(404, "Dars topilmadi");
-  const visible = visibleGroups(ctx).some((g) => g.id === lesson!.groupId);
-  if (!visible) fail(403, "Bu darsga ruxsat yo'q");
   const own = isRole(ctx, "teacher") && lesson!.teacherId === ctx.user.personId;
+  const visible = isRole(ctx, "teacher") ? own : visibleGroups(ctx).some((g) => g.id === lesson!.groupId);
+  if (!visible) fail(403, "Bu darsga ruxsat yo'q");
 
   if (sub === "sheet") {
     const editableWindow = lesson!.date <= todayIso() && lesson!.date >= isoDate(addDays(new Date(), -data.settings.attendanceEditDays)) && lesson!.status !== "cancelled";
     const editable = can(ctx, "attendance.write") && editableWindow && (!isRole(ctx, "teacher") || own) && !isRole(ctx, "student");
-    if (isRole(ctx, "student")) fail(403, "Ruxsat yo'q");
+    if (isRole(ctx, "student") || !(own || can(ctx, "attendance.read"))) fail(403, "Davomatni ko'rish huquqi yo'q");
     if (method === "GET") return sheet(lesson!, editable);
     if (!editable) fail(403, lesson!.date > todayIso() ? "Dars hali bo'lmagan" : "Davomatni tahrirlash muddati o'tgan yoki ruxsat yo'q");
     const prev = new Map((data.attendance[lesson!.id] ?? []).map((r) => [r.studentId, r]));
@@ -875,7 +931,6 @@ function buildPayment(ctx: Ctx, s: Student, input: { kind: "payment" | "refund";
   const amount = amountOf(input.amount);
   const m = byId(data.paymentMethods, input.methodId ?? "");
   if (!m || !m.active) fail(422, "To'lov usulini tanlang.");
-  if (m!.needsReference && !String(input.reference ?? "").trim()) fail(422, `${m!.name}: chek yoki tranzaksiya raqamini kiriting.`);
   const date = input.date || todayIso();
   if (!DATE.test(date)) fail(422, "Sana noto'g'ri");
   if (date > todayIso()) fail(422, "Kelgusi sana bilan to'lov kiritib bo'lmaydi.");
@@ -1031,12 +1086,12 @@ function paymentMethods(ctx: Ctx, method: string, id: string | undefined, body: 
   if (method === "POST") {
     required(body, { name: "Nomi" });
     if (data.paymentMethods.some((m) => m.name.toLowerCase() === String(body.name).trim().toLowerCase())) fail(409, "Bunday to'lov usuli bor.");
-    const m = { id: nextId("pm"), name: String(body.name).trim(), active: true, needsReference: !!body.needsReference };
+    const m = { id: nextId("pm"), name: String(body.name).trim(), active: true };
     data.paymentMethods.push(m); audit(ctx, "payment-method.create", "payment-method", m.id, m.name); persist(); return m;
   }
   const m = byId(data.paymentMethods, id ?? "") ?? fail(404, "Topilmadi");
   if (body?.active === false && data.paymentMethods.filter((x) => x.active).length === 1) fail(422, "Kamida bitta faol to'lov usuli qolishi kerak.");
-  Object.assign(m, pick(body, ["name", "active", "needsReference"])); audit(ctx, "payment-method.update", "payment-method", m!.id, `${m!.name}${m!.active ? "" : " (o'chirildi)"}`); persist(); return m;
+  Object.assign(m, pick(body, ["name", "active"])); audit(ctx, "payment-method.update", "payment-method", m!.id, `${m!.name}${m!.active ? "" : " (o'chirildi)"}`); persist(); return m;
 }
 function saveBilling(ctx: Ctx, body: any): BillingSettings {
   const data = getDb();
@@ -1241,6 +1296,7 @@ function reports(ctx: Ctx, kind: string | undefined, query: any): unknown {
     const result: NetworkReport = { branches, totals: { activeStudents: activeAll, attendanceRate: rate(allRecs), averageGrade: gradesOf(allRecs), retention: avg(branches.map((b) => b.retention ?? 0)) } };
     return result;
   }
+  if (kind === "section") return sectionReport(ctx, query);
   if (kind === "teacher") {
     need(ctx, "reports.teacher");
     const groups = visibleGroups(ctx).filter((g) => g.status === "active");
@@ -1301,4 +1357,148 @@ function usersRoute(ctx: Ctx, method: string, id: string | undefined, sub: strin
   if (body?.role && NEEDS_BRANCH.includes(body.role) && !(body.branchId ?? user!.branchId)) fail(422, "Bu rol uchun filialni tanlang");
   Object.assign(user, pick(body, ["fullName", "role", "branchId", "email", "active"]));
   audit(ctx, "user.update", "user", user!.id, JSON.stringify(pick(body, ["role", "branchId", "active"]))); persist(); return user;
+}
+
+// ---- operational report sections ---------------------------------------------------------------
+/** Who may open each section (in addition to reports.branch / reports.network). */
+export const SECTION_NEEDS: Record<ReportSectionKey, Permission[]> = {
+  students: [], courses: [], lessons: [],
+  attendance: ["attendance.read"],
+  payments: ["finance.read"], debts: ["finance.read"], expenses: ["finance.read"],
+};
+const ENROLLMENT_UZ = { active: "Faol", frozen: "Muzlatilgan", terminated: "To'xtatilgan", completed: "Tugatgan" } as const;
+const WEEKDAY_UZ = ["Du", "Se", "Ch", "Pa", "Ju", "Sh", "Ya"];
+const col = (key: string, label: string, type: SheetColumn["type"], link?: SheetColumn["link"]): SheetColumn => (link ? { key, label, type, link } : { key, label, type });
+const card = (key: string, label: string, value: number | null, kind: ReportCard["kind"] = "int", extra: Partial<ReportCard> = {}): ReportCard => ({ key, label, value, kind, ...extra });
+const inPeriod = (date: string, from: string, to: string) => date >= from && date <= to;
+
+function sectionReport(ctx: Ctx, query: any): SectionReport {
+  const section = String(query.section ?? "") as ReportSectionKey;
+  if (!(section in SECTION_NEEDS)) fail(404, "Hisobot topilmadi");
+  need(ctx, "reports.branch", "reports.network");
+  if (SECTION_NEEDS[section].length) need(ctx, ...SECTION_NEEDS[section]);
+  const today = todayIso();
+  const from = DATE.test(String(query.from ?? "")) ? String(query.from) : `${today.slice(0, 8)}01`;
+  const to = DATE.test(String(query.to ?? "")) ? String(query.to) : today;
+  if (from > to) fail(422, "Davr boshi oxiridan keyin bo'lmasin");
+  const scope = branchScope(ctx, query.branchId);
+  const built = buildSection(section, from, to, scope);
+  let branches: SectionReport["branches"] = null;
+  if (scope === null && section !== "expenses") {
+    const list = getDb().branches.filter((b) => b.active);
+    branches = {
+      columns: [col("branch", "Filial", "text"), ...built.cards.map((c) => col(c.key, c.label, c.kind === "money" ? "money" : c.kind === "pct" ? "pct" : "int"))],
+      rows: list.map((b) => ({ branchId: b.id, branch: b.name, ...Object.fromEntries(buildSection(section, from, to, b.id).cards.map((c) => [c.key, c.value])) })),
+    };
+  }
+  return { section, from, to, branchId: scope, ...built, branches };
+}
+
+function buildSection(section: ReportSectionKey, from: string, to: string, scope: string | null): Pick<SectionReport, "cards" | "columns" | "rows" | "missingSource"> {
+  const data = getDb(); const today = todayIso(); const now = nowHm();
+  const bn = (id: string) => byId(data.branches, id)?.name ?? "—";
+  const cn = (id: string) => byId(data.courses, id)?.name ?? "—";
+  const tn = (id: string) => { const t = byId(data.teachers, id); return t ? fullName(t) : "—"; };
+  const past = (l: Lesson) => l.date < today || (l.date === today && l.end <= now);
+  const periodLessons = data.lessons.filter((l) => inBranch(scope, l.branchId) && inPeriod(l.date, from, to));
+
+  if (section === "students") {
+    const ens = data.enrollments.filter((e) => inBranch(scope, e.branchId) && e.startDate <= to && (!e.endDate || e.endDate >= from));
+    const rows: SheetRow[] = ens.map((e) => { const s = byId(data.students, e.studentId)!; return {
+      studentId: s.id, student: fullName(s), code: s.code, phone: s.phone, branch: bn(e.branchId), course: cn(e.courseId), groupId: e.groupId, group: byId(data.groups, e.groupId)?.name ?? "—",
+      startDate: e.startDate, endDate: e.endDate ?? "", status: ENROLLMENT_UZ[e.status] }; }).sort((a, b) => String(a.student).localeCompare(String(b.student)));
+    return {
+      cards: [
+        card("students", "O'qigan o'quvchilar", new Set(ens.map((e) => e.studentId)).size),
+        card("registered", "Yangi ro'yxatdan o'tganlar", data.students.filter((s) => inBranch(scope, s.branchId) && inPeriod(s.registeredAt.slice(0, 10), from, to)).length),
+        card("started", "Yangi yozilishlar", ens.filter((e) => inPeriod(e.startDate, from, to)).length),
+        card("ended", "Tugagan / to'xtatilgan", ens.filter((e) => !!e.endDate && inPeriod(e.endDate, from, to)).length),
+      ],
+      columns: [col("student", "O'quvchi", "text", "student"), col("code", "ID", "id"), col("phone", "Telefon", "text"), col("branch", "Filial", "text"), col("course", "Kurs", "text"), col("group", "Guruh", "text", "group"), col("startDate", "Boshlagan", "date"), col("endDate", "Tugagan", "date"), col("status", "Holat", "text")],
+      rows,
+    };
+  }
+  if (section === "courses") {
+    const groups = data.groups.filter((g) => inBranch(scope, g.branchId) && g.startDate <= to && (g.status === "active" || (g.endDate ?? "") >= from));
+    const rows: SheetRow[] = groups.map((g) => { const r = groupRow(g); return {
+      groupId: g.id, group: g.name, course: r.courseName, branch: bn(g.branchId), teacher: r.teacherName, room: r.roomName, schedule: `${g.days.map((d) => WEEKDAY_UZ[d - 1]).join(", ")} ${g.startTime}`,
+      enrolled: r.enrolled, capacity: g.capacity, occupancy: pct(r.enrolled, g.capacity), held: periodLessons.filter((l) => l.groupId === g.id && l.status !== "cancelled" && past(l)).length,
+      status: g.status === "active" ? "Faol" : "Yopilgan" }; }).sort((a, b) => String(a.course).localeCompare(String(b.course)) || String(a.group).localeCompare(String(b.group)));
+    const enrolled = rows.reduce((t, r) => t + Number(r.enrolled), 0); const capacity = rows.reduce((t, r) => t + Number(r.capacity), 0);
+    return {
+      cards: [card("courses", "Kurslar", new Set(groups.map((g) => g.courseId)).size), card("groups", "Guruhlar", groups.length), card("enrolled", "Guruhlardagi o'quvchilar", enrolled), card("occupancy", "Guruhlar bandligi", pct(enrolled, capacity), "pct")],
+      columns: [col("group", "Guruh", "text", "group"), col("course", "Kurs", "text"), col("branch", "Filial", "text"), col("teacher", "Ustoz", "text"), col("room", "Xona", "text"), col("schedule", "Jadval", "text"), col("enrolled", "O'quvchilar", "int"), col("capacity", "Sig'im", "int"), col("occupancy", "Bandlik", "pct"), col("held", "O'tilgan darslar", "int"), col("status", "Holat", "text")],
+      rows,
+    };
+  }
+  if (section === "lessons") {
+    const sorted = [...periodLessons].sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
+    const rows: SheetRow[] = sorted.map((l) => { const r = lessonRow(l); return {
+      date: l.date, time: `${l.start}–${l.end}`, groupId: l.groupId, group: r.groupName, course: r.courseName, branch: bn(l.branchId), teacher: r.teacherName, room: r.roomName,
+      status: l.status === "cancelled" ? "Bekor qilingan" : past(l) ? "O'tilgan" : "Rejada", note: l.cancelReason || "" }; });
+    return {
+      cards: [card("total", "Rejadagi darslar", sorted.length), card("held", "O'tilgan darslar", sorted.filter((l) => l.status !== "cancelled" && past(l)).length, "int", { tone: "success" }),
+        card("cancelled", "Bekor qilingan", sorted.filter((l) => l.status === "cancelled").length, "int", { tone: "warning" }), card("upcoming", "Hali o'tilmagan", sorted.filter((l) => l.status !== "cancelled" && !past(l)).length)],
+      columns: [col("date", "Sana", "date"), col("time", "Vaqt", "text"), col("group", "Guruh", "text", "group"), col("course", "Kurs", "text"), col("branch", "Filial", "text"), col("teacher", "Ustoz", "text"), col("room", "Xona", "text"), col("status", "Holat", "text"), col("note", "Izoh", "text")],
+      rows,
+    };
+  }
+  if (section === "attendance") {
+    const held = periodLessons.filter((l) => l.status !== "cancelled" && past(l));
+    const rows: SheetRow[] = [...new Set(held.map((l) => l.groupId))].map((gid) => {
+      const g = byId(data.groups, gid)!; const ls = held.filter((l) => l.groupId === gid);
+      const recs = ls.flatMap((l) => data.attendance[l.id] ?? []);
+      const count = (m: AttendanceRecord["mark"]) => recs.filter((r) => r.mark === m).length;
+      return { groupId: gid, group: g.name, course: cn(g.courseId), branch: bn(g.branchId), teacher: tn(g.teacherId), lessons: ls.length, taken: ls.filter((l) => l.attendanceTaken).length,
+        present: count("present"), late: count("late"), absent: count("absent"), excused: count("excused"), rate: rate(recs) };
+    }).sort((a, b) => String(a.group).localeCompare(String(b.group)));
+    const recs = held.flatMap((l) => data.attendance[l.id] ?? []);
+    const taken = held.filter((l) => l.attendanceTaken).length;
+    return {
+      cards: [card("rate", "Davomat", rate(recs), "pct"), card("taken", "Davomat kiritilgan darslar", taken, "int", { hint: `${held.length} ta o'tilgan darsdan` }),
+        card("absent", "Kelmaganlar", recs.filter((r) => r.mark === "absent").length, "int", { tone: "danger" }), card("missing", "Davomat kiritilmagan", held.length - taken, "int", { tone: held.length - taken ? "warning" : undefined })],
+      columns: [col("group", "Guruh", "text", "group"), col("course", "Kurs", "text"), col("branch", "Filial", "text"), col("teacher", "Ustoz", "text"), col("lessons", "O'tilgan darslar", "int"), col("taken", "Davomat kiritilgan", "int"),
+        col("present", "Keldi", "int"), col("late", "Kechikdi", "int"), col("absent", "Kelmadi", "int"), col("excused", "Sababli", "int"), col("rate", "Davomat", "pct")],
+      rows,
+    };
+  }
+  if (section === "payments") {
+    const ps = data.payments.filter((p) => inBranch(scope, p.branchId) && inPeriod(p.date, from, to)).sort((a, b) => (b.date + b.createdAt).localeCompare(a.date + a.createdAt));
+    const live = ps.filter((p) => p.status === "active");
+    const rows: SheetRow[] = ps.map((p) => { const r = paymentRow(p); return {
+      date: p.date, receiptNo: p.receiptNo, studentId: p.studentId, student: r.studentName, code: r.studentCode, branch: r.branchName, course: r.courseName, method: r.methodName,
+      kind: p.kind === "refund" ? "Qaytarish" : "To'lov", amount: signed(p), status: p.status === "voided" ? "Bekor qilingan" : "Faol", admin: p.createdByName }; });
+    return {
+      cards: [card("received", "Tushum", live.reduce((t, p) => t + signed(p), 0), "money", { tone: "success" }), card("count", "To'lovlar soni", live.filter((p) => p.kind === "payment").length),
+        card("refunds", "Qaytarilgan", live.filter((p) => p.kind === "refund").reduce((t, p) => t + p.amount, 0), "money"), card("voided", "Bekor qilingan yozuvlar", ps.length - live.length)],
+      columns: [col("date", "Sana", "date"), col("receiptNo", "Kvitansiya", "id"), col("student", "O'quvchi", "text", "student"), col("code", "ID", "id"), col("branch", "Filial", "text"), col("course", "Kurs", "text"),
+        col("method", "Usul", "text"), col("kind", "Turi", "text"), col("amount", "Summa", "money"), col("status", "Holat", "text"), col("admin", "Qabul qildi", "text")],
+      rows,
+    };
+  }
+  if (section === "debts") {
+    const asOf = to < today ? to : today;
+    const rows = data.students.filter((s) => inBranch(scope, s.branchId) && s.registeredAt.slice(0, 10) <= asOf).map((s) => {
+      const acc = accountOf(data, s.id, asOf);
+      const open = acc.obligations.filter((o) => o.balance > 0 && o.periodStart <= asOf && o.status !== "frozen");
+      const last = data.payments.filter((p) => p.studentId === s.id && p.status === "active" && p.kind === "payment" && p.date <= asOf).sort((a, b) => b.date.localeCompare(a.date))[0];
+      return { studentId: s.id, student: fullName(s), code: s.code, phone: s.phone, branch: bn(s.branchId),
+        courses: [...new Set(open.map((o) => cn(byId(data.enrollments, o.enrollmentId)?.courseId ?? "")))].join(", "),
+        debt: acc.debt, overdue: acc.overdue, overdueDays: acc.overdueDays, lastPayment: last?.date ?? "" };
+    }).filter((r) => r.debt > 0).sort((a, b) => b.overdue - a.overdue || b.debt - a.debt);
+    const hint = `${asOf.slice(8, 10)}.${asOf.slice(5, 7)}.${asOf.slice(0, 4)} holatiga`;
+    return {
+      cards: [card("debt", "Jami qarz", rows.reduce((t, r) => t + r.debt, 0), "money", { tone: "danger", hint }), card("overdue", "Muddati o'tgan", rows.reduce((t, r) => t + r.overdue, 0), "money", { tone: "danger", hint }),
+        card("debtors", "Qarzdorlar", rows.length, "int", { hint }), card("overdueDebtors", "Muddati o'tganlar", rows.filter((r) => r.overdue > 0).length, "int", { hint })],
+      columns: [col("student", "O'quvchi", "text", "student"), col("code", "ID", "id"), col("phone", "Telefon", "text"), col("branch", "Filial", "text"), col("courses", "Kurslar", "text"),
+        col("debt", "Qarz", "money"), col("overdue", "Muddati o'tgan", "money"), col("overdueDays", "Kechikish (kun)", "int"), col("lastPayment", "Oxirgi to'lov", "date")],
+      rows,
+    };
+  }
+  // expenses: not modelled in this system yet.
+  return {
+    cards: [], rows: [],
+    columns: [col("date", "Sana", "date"), col("category", "Toifa", "text"), col("branch", "Filial", "text"), col("amount", "Summa", "money"), col("note", "Izoh", "text")],
+    missingSource: "Xarajatlar hali tizimda yuritilmaydi: xarajat yozuvlari uchun API va ma'lumotlar modeli yo'q (moliya tizimi / backend bilan birga qo'shiladi).",
+  };
 }

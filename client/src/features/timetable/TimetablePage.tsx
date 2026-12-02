@@ -21,7 +21,7 @@ import { MONTHS, uzDate } from "@/lib/format";
 import { useBranches, useCourses, useRooms } from "@/features/shared/refs";
 import { LessonDialog } from "./LessonDialog";
 import { LessonPanel } from "./LessonPanel";
-import { COURSE_TONES, KIND_LABEL, clashIndex as buildClashIndex, isoOf, suggestions as findSuggestions, type Clash } from "./schedule";
+import { COURSE_TONES, KIND_LABEL, clashIndex as buildClashIndex, freeWindows, isoOf, suggestions as findSuggestions, type Clash } from "./schedule";
 import { TimeGrid } from "./TimeGrid";
 
 type View = "day" | "week";
@@ -46,7 +46,7 @@ export default function TimetablePage() {
   const { data: branches = [] } = useBranches();
   const { data: rooms = [] } = useRooms();
   const { data: courses = [] } = useCourses();
-  const [dialog, setDialog] = useState<{ lesson: LessonRow | null; at?: { date: string; start: string } } | null>(null);
+  const [dialog, setDialog] = useState<{ lesson: LessonRow | null; at?: { date: string; start: string; roomId?: string } } | null>(null);
   const [cancelling, setCancelling] = useState<LessonRow | null>(null);
   const [pendingMove, setPendingMove] = useState<{ lesson: LessonRow; to: { date: string; start: string; end: string }; clashes: Clash[] } | null>(null);
 
@@ -156,6 +156,12 @@ export default function TimetablePage() {
         {selected && wide && <aside className="sticky top-20 w-[340px] shrink-0 rounded-lg border bg-card p-4">{panel}</aside>}
       </div>
 
+      {role !== "student" && (
+        <RoomAvailability date={view === "day" ? state.date : weekDates.includes(isoOf(new Date())) ? isoOf(new Date()) : state.date} lessons={all}
+          rooms={rooms.filter((r) => r.active && !r.online && (!state.branch || r.branchId === state.branch))} branches={branches}
+          onPick={editable ? (roomId, date, start) => setDialog({ lesson: null, at: { date, start, roomId } }) : undefined} />
+      )}
+
       <Sheet open={!!selected && !wide} onOpenChange={(o) => !o && setState({ lesson: "" })}>
         <SheetContent side={isMobile ? "bottom" : "right"} className="max-h-[88vh] overflow-y-auto p-5 sm:max-w-[400px]">
           <SheetTitle className="sr-only">Dars tafsilotlari</SheetTitle><SheetDescription className="sr-only">Dars haqida ma'lumot va amallar</SheetDescription>
@@ -163,7 +169,7 @@ export default function TimetablePage() {
         </SheetContent>
       </Sheet>
 
-      {editable && <LessonDialog open={!!dialog} onClose={() => setDialog(null)} lesson={dialog?.lesson ?? null} defaults={dialog?.at ? { date: dialog.at.date, start: dialog.at.start, end: endOf(dialog.at.start), ...(state.room ? { roomId: state.room } : {}) } : { date: state.date, ...(state.room ? { roomId: state.room } : {}) }} />}
+      {editable && <LessonDialog open={!!dialog} onClose={() => setDialog(null)} lesson={dialog?.lesson ?? null} defaults={dialog?.at ? { date: dialog.at.date, start: dialog.at.start, end: endOf(dialog.at.start), ...(dialog.at.roomId || state.room ? { roomId: dialog.at.roomId || state.room } : {}) } : { ...(state.room ? { roomId: state.room } : {}) }} />}
       <ConfirmDialog open={!!cancelling} onClose={() => setCancelling(null)} title="Darsni bekor qilish" description={cancelling ? `${cancelling.groupName}, ${uzDate.weekdayFirst(cancelling.date)}, ${cancelling.start}` : undefined}
         confirmLabel="Darsni bekor qilish" destructive reason={{ label: "Sabab", placeholder: "Masalan: ustoz kasal, bayram kuni" }} pending={cancel.isPending} onConfirm={(reason) => cancel.mutate({ id: cancelling!.id, reason })} />
       <Modal open={!!pendingMove} onClose={() => setPendingMove(null)} title="Bu vaqtda to'qnashuv bor"
@@ -172,6 +178,41 @@ export default function TimetablePage() {
         <ul className="flex flex-col gap-1.5 text-[13px]">{pendingMove?.clashes.map((c, i) => <li key={i} className="rounded-md bg-danger-soft px-3 py-2"><b className="text-destructive">{KIND_LABEL[c.kind]}</b> — {c.other.groupName}, {c.other.start}–{c.other.end}, {c.other.roomName}, {c.other.teacherName}</li>)}</ul>
       </Modal>
     </div>
+  );
+}
+
+/** Which rooms are free on a day: "now" status today and free windows (≥ 1 hour) inside working hours. Room details are edited only on Xonalar. */
+function RoomAvailability({ date, lessons, rooms, branches, onPick }: { date: string; lessons: LessonRow[]; rooms: { id: string; name: string; capacity: number; branchId: string }[]; branches: { id: string; name: string; workingHours: { start: string; end: string; days: number[] } }[]; onPick?: (roomId: string, date: string, start: string) => void }) {
+  const today = isoOf(new Date());
+  const now = new Date().toTimeString().slice(0, 5);
+  const weekday = ((new Date(`${date}T00:00:00`).getDay() + 6) % 7) + 1;
+  const multiBranch = new Set(rooms.map((r) => r.branchId)).size > 1;
+  return (
+    <section aria-labelledby="rooms-h" className="rounded-lg border bg-card">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5">
+        <h2 id="rooms-h" className="text-[15px] font-bold">Xonalar bandligi · {uzDate.weekdayFirst(date)}</h2>
+        <a href="/rooms" className="text-[13px] font-semibold text-primary hover:underline">Xonalar va ularning ma'lumotlari</a>
+      </div>
+      {rooms.length === 0 ? <p className="px-4 py-3 text-[13px] text-muted-foreground">Xona yo'q.</p> : (
+        <ul className="grid divide-y sm:grid-cols-2 sm:divide-y-0 xl:grid-cols-3">
+          {rooms.map((r) => {
+            const b = branches.find((x) => x.id === r.branchId);
+            const mine = lessons.filter((l) => l.roomId === r.id);
+            const busy = date === today ? mine.find((l) => l.date === date && l.status !== "cancelled" && l.start <= now && now < l.end) : undefined;
+            const free = b && b.workingHours.days.includes(weekday) ? freeWindows(mine, date, b.workingHours.start, b.workingHours.end) : [];
+            return (
+              <li key={r.id} className="flex flex-col gap-1 px-4 py-2.5 sm:border-b">
+                <span className="flex items-center justify-between gap-2 text-[13px]"><b className="truncate">{r.name} <span className="font-normal text-muted-foreground">· {r.capacity} o'rin{multiBranch && b ? ` · ${b.name}` : ""}</span></b>
+                  {date === today && (busy ? <span className="shrink-0 text-xs font-semibold text-warning">Band {busy.end} gacha</span> : <span className="shrink-0 text-xs font-semibold text-success">Hozir bo'sh</span>)}</span>
+                <span className="flex flex-wrap gap-1">{free.length ? free.map(([s, e]) => onPick
+                  ? <button key={s} type="button" onClick={() => onPick(r.id, date, s)} className="num rounded-sm bg-success-soft px-2 py-0.5 text-xs font-semibold text-success hover:ring-1 hover:ring-success" aria-label={`${r.name}: ${s}–${e} bo'sh — dars qo'shish`}>{s}–{e}</button>
+                  : <span key={s} className="num rounded-sm bg-success-soft px-2 py-0.5 text-xs font-semibold text-success">{s}–{e}</span>) : <span className="text-xs text-muted-foreground">Bo'sh vaqt yo'q</span>}</span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
   );
 }
 

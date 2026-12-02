@@ -1,15 +1,16 @@
 /**
  * To'lov qabul qilish — the fastest workflow in the app.
- * Normal case = 3 steps: (1) amount — one tap on "Qarzni to'liq yopish" / "Bir oylik", (2) method, (3) confirm.
- * The header shows what matters (debt, monthly fee, deadline, days late); date and note are hidden until needed;
- * a live preview shows which months get closed and what remains; a request id makes double submits harmless.
+ * Short flow: student → course → amount → method → save. No transaction number is asked.
+ * One active course is preselected; with several, each is shown with its open balance, and
+ * "spread over all courses (oldest debt first)" stays available as an option.
+ * Date and note are folded; a live preview shows which months get closed; a request id makes double submits harmless.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CheckCircle2, ChevronDown, Printer } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronDown, Printer } from "lucide-react";
 import type { Obligation, StudentAccount } from "@/api/contracts";
 import { api, type PaymentInput } from "@/api/endpoints";
 import { MONEY, useApi, useApiMutation } from "@/api/hooks";
-import { Field, Modal, MoneyInput, Spinner, fmt, todayIso } from "@/components/kit";
+import { Field, Modal, Money, MoneyInput, Spinner, fmt, todayIso } from "@/components/kit";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -17,8 +18,10 @@ import { usePaymentMethods } from "@/features/shared/refs";
 import { cn } from "@/lib/utils";
 import { MethodPicker, Receipt, StudentPicker, discountValue, dueText, printReceipt } from "./components";
 
-type Form = { amount: number | null; methodId: string; date: string; enrollmentId: string; reference: string; note: string };
-const blank = (): Form => ({ amount: null, methodId: "", date: todayIso(), enrollmentId: "", reference: "", note: "" });
+/** enrollmentId: "" = not chosen yet, AUTO = spread over all courses (oldest debt first), otherwise one course. */
+type Form = { amount: number | null; methodId: string; date: string; enrollmentId: string; note: string };
+const AUTO = "auto";
+const blank = (): Form => ({ amount: null, methodId: "", date: todayIso(), enrollmentId: "", note: "" });
 const newRequestId = () => `rq-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
 /** Which open months a payment would close — same order as the billing engine (chosen course first, then oldest). */
@@ -52,6 +55,10 @@ export function PaymentDialog({ open, onClose, studentId: fixedStudent, kind = "
   const active = (a?.enrollments ?? []).filter((e) => e.status === "active" || e.status === "frozen");
   const course = active.find((e) => e.id === f.enrollmentId) ?? null;
   const today = todayIso();
+  // One active course: preselect it.
+  useEffect(() => { if (open && !refund && active.length === 1 && !f.enrollmentId) setF((x) => ({ ...x, enrollmentId: active[0].id })); }, [open, refund, active.length, f.enrollmentId]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** Open (started, unpaid) balance per course. */
+  const balanceOf = (enrollmentId: string) => (a?.obligations ?? []).filter((o) => o.enrollmentId === enrollmentId && o.status !== "frozen" && o.periodStart <= today && o.balance > 0).reduce((t, o) => t + o.balance, 0);
 
   // Facts for the header: whole student, or the chosen course.
   const facts = useMemo(() => {
@@ -70,18 +77,19 @@ export function PaymentDialog({ open, onClose, studentId: fixedStudent, kind = "
     ...(facts.debt === 0 && facts.nextAmount > 0 && facts.nextAmount !== facts.monthly ? [{ id: "next", label: "Keyingi to'lov", value: facts.nextAmount }] : []),
   ];
   const errors = {
+    course: !refund && active.length > 1 && !f.enrollmentId ? "Kursni tanlang" : null,
     amount: !f.amount ? "Summani tanlang yoki kiriting" : refund && a && f.amount > a.refundable ? `Ko'pi bilan ${fmt.money(a.refundable)}` : null,
     method: !f.methodId ? "To'lov usulini tanlang" : null,
-    reference: method?.needsReference && !f.reference.trim() ? `${method.name}: chek yoki tranzaksiya raqamini kiriting` : null,
     note: refund && !f.note.trim() ? "Qaytarish sababini yozing" : null,
     date: f.date > today ? "Kelgusi sana bo'lmaydi" : null,
   };
   const ok = !Object.values(errors).some(Boolean);
-  const preview = a && f.amount && !refund ? previewAllocation(a, f.amount, f.enrollmentId || null) : null;
+  const target = f.enrollmentId && f.enrollmentId !== AUTO ? f.enrollmentId : null;
+  const preview = a && f.amount && !refund ? previewAllocation(a, f.amount, target) : null;
   const submit = () => {
     setTried(true);
     if (!ok || !studentId || m.isPending) { if (errors.date || errors.note) setMore(true); return; }
-    m.mutate({ studentId, amount: f.amount!, methodId: f.methodId, date: f.date, enrollmentId: f.enrollmentId || null, reference: f.reference, note: f.note, kind, requestId: requestId.current });
+    m.mutate({ studentId, amount: f.amount!, methodId: f.methodId, date: f.date, enrollmentId: target, note: f.note, kind, requestId: requestId.current });
   };
   const done = m.data;
   const name = student.data ? fmt.name(student.data) : "…";
@@ -111,15 +119,6 @@ export function PaymentDialog({ open, onClose, studentId: fixedStudent, kind = "
               <div className="min-w-0"><b className="block text-[15px]">{name}</b><span className="text-xs text-muted-foreground">{student.data?.code} · {student.data?.phone}</span></div>
               {!fixedStudent && <Button size="sm" variant="ghost" onClick={() => reset(null)}>Boshqa o'quvchi</Button>}
             </div>
-            {!refund && active.length > 1 && (
-              <div role="radiogroup" aria-label="Qaysi kurs uchun" className="mt-2 flex flex-wrap gap-1.5">
-                {[{ id: "", label: "Avtomatik: eng eski qarz" }, ...active.map((e) => ({ id: e.id, label: e.courseName }))].map((o) => (
-                  <button key={o.id} type="button" role="radio" aria-checked={f.enrollmentId === o.id} onClick={() => set({ enrollmentId: o.id })}
-                    className={cn("h-8 rounded-md border bg-card px-2.5 text-xs font-semibold hover:bg-muted pointer-coarse:h-10", f.enrollmentId === o.id && "border-2 border-primary bg-accent text-accent-foreground")}>{o.label}</button>
-                ))}
-              </div>
-            )}
-            {!refund && active.length === 1 && <p className="mt-1 text-xs text-muted-foreground">Kurs: <b className="text-foreground">{active[0].courseName}</b> · {active[0].groupName}</p>}
             <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">
               {(refund ? [["Qaytarish mumkin", a ? fmt.money(a.refundable) : "…", ""], ["Qarz", a ? fmt.money(a.debt) : "…", ""]] : [
                 ["Qarz", facts ? fmt.money(facts.debt) : "…", facts?.debt ? "text-destructive" : ""],
@@ -130,8 +129,24 @@ export function PaymentDialog({ open, onClose, studentId: fixedStudent, kind = "
             </dl>
           </section>
 
-          {/* 1. amount */}
-          <Field label={refund ? "1. Qaytariladigan summa" : "1. Summa"} group error={tried ? errors.amount : null}>
+          {/* 1. course */}
+          {!refund && active.length === 1 && <p className="text-[13px]"><span className="font-semibold">1. Kurs:</span> <b>{active[0].courseName}</b> <span className="text-muted-foreground">· {active[0].groupName}</span></p>}
+          {!refund && active.length > 1 && (
+            <Field label="1. Kurs" group error={tried ? errors.course : null}>
+              <div role="radiogroup" aria-label="Qaysi kurs uchun" className="grid gap-1.5 sm:grid-cols-2">
+                {[...active.map((e) => ({ id: e.id, label: e.courseName, sub: e.groupName, debt: balanceOf(e.id) })), { id: AUTO, label: "Barcha kurslar bo'yicha", sub: "Eng eski qarzdan boshlab taqsimlanadi", debt: a?.debt ?? 0 }].map((o) => (
+                  <button key={o.id} type="button" role="radio" aria-checked={f.enrollmentId === o.id} onClick={() => set({ enrollmentId: o.id, amount: null })}
+                    className={cn("flex min-h-11 items-center justify-between gap-2 rounded-md border border-input bg-card px-3 py-2 text-left hover:bg-muted", f.enrollmentId === o.id && "border-2 border-primary bg-accent")}>
+                    <span className="min-w-0"><b className="block truncate text-[13px]">{o.label}</b><span className="block truncate text-xs text-muted-foreground">{o.sub}</span></span>
+                    <span className="shrink-0 text-right text-xs">{o.debt > 0 ? <><span className="block text-muted-foreground">Qarz</span><Money value={o.debt} tone="debt" /></> : <span className="text-success">Qarz yo'q</span>}</span>
+                  </button>
+                ))}
+              </div>
+            </Field>
+          )}
+
+          {/* 2. amount */}
+          <Field label={refund ? "1. Qaytariladigan summa" : "2. Summa"} group error={tried ? errors.amount : null}>
             <div className="flex flex-wrap gap-1.5" ref={amountRef}>
               {quick.map((q) => (
                 <button key={q.id} type="button" aria-pressed={f.amount === q.value} onClick={() => set({ amount: q.value })}
@@ -143,9 +158,8 @@ export function PaymentDialog({ open, onClose, studentId: fixedStudent, kind = "
             </div>
           </Field>
 
-          {/* 2. method */}
-          <Field label="2. To'lov usuli" group error={tried ? errors.method : null}><MethodPicker value={f.methodId} onChange={(id) => set({ methodId: id })} /></Field>
-          {method?.needsReference && <Field label="Chek / tranzaksiya raqami" required error={tried ? errors.reference : null}><Input value={f.reference} onChange={(e) => set({ reference: e.target.value })} inputMode="numeric" autoFocus /></Field>}
+          {/* 3. method */}
+          <Field label={refund ? "2. To'lov usuli" : "3. To'lov usuli"} group error={tried ? errors.method : null}><MethodPicker value={f.methodId} onChange={(id) => set({ methodId: id })} /></Field>
 
           {/* secondary: date and note */}
           <button type="button" onClick={() => setMore((x) => !x)} aria-expanded={more} className="flex items-center gap-1 self-start text-[13px] font-semibold text-muted-foreground hover:text-foreground">
@@ -161,7 +175,7 @@ export function PaymentDialog({ open, onClose, studentId: fixedStudent, kind = "
           {/* preview before saving */}
           {f.amount && f.methodId ? (
             <section aria-label="Saqlashdan oldin tekshiring" className="rounded-lg border-2 border-primary/25 bg-accent/40 p-3 text-[13px]">
-              <p className="font-semibold">3. Tekshiring va tasdiqlang</p>
+              <p className="font-semibold">Tekshiring va saqlang</p>
               <p className="mt-1"><b className="num">{fmt.money(f.amount)}</b> · {method?.name}{f.date !== today && ` · ${fmt.date(f.date)}`}</p>
               {preview && (
                 <>
@@ -177,6 +191,10 @@ export function PaymentDialog({ open, onClose, studentId: fixedStudent, kind = "
               {refund && a && <p className="mt-1">Qolgan avans: <b className="num">{fmt.money(Math.max(0, a.refundable - f.amount))}</b></p>}
             </section>
           ) : facts && facts.deadline && !refund ? <p className="text-xs text-muted-foreground">Keyingi to'lov: {dueText(facts.deadline, facts.overdueDays)}.</p> : null}
+          {m.error && (
+            <p role="alert" className="flex items-start gap-2 rounded-md bg-danger-soft px-3 py-2 text-[13px] text-destructive"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+              <span><b>Saqlanmadi.</b> {m.error.message} Ma'lumotlar saqlanib qoldi — qayta urinib ko'ring.</span></p>
+          )}
         </div>
       )}
     </Modal>

@@ -24,7 +24,7 @@ export default function TeachersPage() {
     ...(session?.user.branchId ? [] : [{ key: "b", header: "Filial", cell: (t: TeacherRow) => branches.find((b) => b.id === t.branchId)?.name ?? "—" }]),
     { key: "g", header: "Guruhlar", align: "right", cell: (t) => t.groups, sortValue: (t) => t.groups },
     { key: "h", header: "Haftalik yuklama", cell: (t) => <Meter value={t.weeklyHours} max={t.maxWeeklyHours} tone={t.weeklyHours > t.maxWeeklyHours ? "warning" : undefined} label={`${fmt.grade(t.weeklyHours)}/${t.maxWeeklyHours} soat`} />, sortValue: (t) => t.weeklyHours },
-    { key: "o", header: "Davomat o'z vaqtida", cell: (t) => <RateBadge value={t.attendanceOnTime} warnBelow={90} />, sortValue: (t) => t.attendanceOnTime },
+    ...(can("attendance.read") ? [{ key: "o", header: "Davomat o'z vaqtida", cell: (t: TeacherRow) => <RateBadge value={t.attendanceOnTime} warnBelow={90} />, sortValue: (t: TeacherRow) => t.attendanceOnTime }] : []),
   ];
   return (
     <Page>

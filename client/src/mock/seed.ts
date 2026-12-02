@@ -41,7 +41,7 @@ export interface MockDb {
   monthEndRuns: string[];
 }
 
-export const MOCK_DB_VERSION = 3;
+export const MOCK_DB_VERSION = 4;
 export const DEMO_PASSWORD = "demo1234";
 
 function mulberry32(seed: number) {
@@ -264,11 +264,11 @@ export function buildSeed(now = new Date()): MockDb {
   // ---- money ---------------------------------------------------------------------------
   const billing = { ...DEFAULT_BILLING };
   const paymentMethods: PaymentMethod[] = [
-    { id: "pm-cash", name: "Naqd pul", active: true, needsReference: false },
-    { id: "pm-card", name: "Plastik karta (Uzcard/Humo)", active: true, needsReference: false },
-    { id: "pm-click", name: "Click", active: true, needsReference: true },
-    { id: "pm-payme", name: "Payme", active: true, needsReference: true },
-    { id: "pm-bank", name: "Bank o'tkazmasi", active: true, needsReference: true },
+    { id: "pm-cash", name: "Naqd pul", active: true },
+    { id: "pm-card", name: "Plastik karta (Uzcard/Humo)", active: true },
+    { id: "pm-click", name: "Click", active: true },
+    { id: "pm-payme", name: "Payme", active: true },
+    { id: "pm-bank", name: "Bank o'tkazmasi", active: true },
   ];
   const METHOD_WEIGHTS: [string, number][] = [["pm-cash", 0.4], ["pm-card", 0.65], ["pm-click", 0.8], ["pm-payme", 0.93], ["pm-bank", 1]];
   const method = () => { const r = rand(); return METHOD_WEIGHTS.find(([, w]) => r < w)![0]; };
@@ -283,7 +283,7 @@ export function buildSeed(now = new Date()): MockDb {
     const m = p.methodId ?? method();
     const pay: Payment = {
       id: `TX-${String(tx).padStart(6, "0")}`, receiptNo: `KV-${year}-${String(receipts[year]).padStart(6, "0")}`, methodId: m,
-      reference: paymentMethods.find((x) => x.id === m)!.needsReference ? `${Math.floor(100000000 + rand() * 899999999)}` : "", note: "",
+      reference: ["pm-click", "pm-payme", "pm-bank"].includes(m) ? `${Math.floor(100000000 + rand() * 899999999)}` : "", note: "",
       createdAt: `${p.date}T${pad(9 + Math.floor(rand() * 9))}:${pad(Math.floor(rand() * 60))}:00.000Z`, createdBy: uid, createdByName: uname,
       status: "active", voidReason: "", voidedAt: null, voidedByName: "", correctionOf: null, correctedBy: null, ...p,
     };
