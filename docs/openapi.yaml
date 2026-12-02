@@ -98,7 +98,7 @@ paths:
     get: { tags: [students], parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: StudentRow } } }
     patch: { tags: [students], description: "Profile fields only; balance-like keys are ignored", parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: OK } } }
   /students/{id}/progress:
-    get: { tags: [students], parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: StudentProgress } } }
+    get: { tags: [students], parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: "StudentProgress; attendance[] = AttendanceHistoryRow { id (stable: lessonId:studentId), lessonId, date, start, end, courseName, groupName, teacherName, mark, topic, note }" } } }
   /students/{id}/account:
     get: { tags: [finance], parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/StudentAccount" } } } }, "403": { $ref: "#/components/responses/Error" } } }
   /enrollments:

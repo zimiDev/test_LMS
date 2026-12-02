@@ -20,6 +20,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { discountValue, dueText, ObligationBadge, PaymentDialog } from "@/features/finance/components";
 import { StudentMoney } from "@/features/finance/StudentMoney";
 import { useNames } from "@/features/shared/refs";
+import { AttendanceHistoryTable } from "@/features/attendance/AttendanceHistory";
 import { cn } from "@/lib/utils";
 import { EnrollDialog, StatusDialog, TransferDialog } from "./EnrollmentDialogs";
 
@@ -231,10 +232,6 @@ export function StudentWorkspace({ id, initialTab = "overview", onTab, startEnro
   const current = all.filter((e) => e.status === "active" || e.status === "frozen");
   const name = fmt.name(s);
 
-  const attendanceColumns: Column<{ date: string; courseName: string; mark: "present" | "late" | "absent" | "excused"; topic: string }>[] = [
-    { key: "d", header: "Sana", cell: (a) => fmt.date(a.date) }, { key: "c", header: "Kurs", cell: (a) => a.courseName }, { key: "m", header: "Holat", cell: (a) => <StatusBadge kind="mark" value={a.mark} /> },
-  ];
-
   return (
     <div className="flex flex-col gap-4">
       <Header s={s} account={account.data} current={current} onAction={open} />
@@ -270,7 +267,7 @@ export function StudentWorkspace({ id, initialTab = "overview", onTab, startEnro
         </TabsContent>
         {attendance && (
           <TabsContent value="attendance" className="pt-2">
-            <div className="rounded-lg border"><DataTable caption="Davomat tarixi" rows={progress.data?.attendance} loading={progress.isLoading} error={progress.error} rowKey={(a) => a.date + a.courseName} pageSize={20} columns={attendanceColumns} /></div>
+            <div className="rounded-lg border"><AttendanceHistoryTable rows={progress.data?.attendance} loading={progress.isLoading} error={progress.error} /></div>
           </TabsContent>
         )}
         <TabsContent value="history" className="pt-2"><Timeline s={s} enrollments={all} account={account.data} /></TabsContent>

@@ -1,4 +1,5 @@
-import { DataTable, ErrorState, Kpi, Page, PageHeader, PageLoading, Panel, StatusBadge, fmt } from "@/components/kit";
+import { ErrorState, Kpi, Page, PageHeader, PageLoading, Panel, fmt } from "@/components/kit";
+import { AttendanceHistoryTable } from "@/features/attendance/AttendanceHistory";
 import { useMyProgress } from "./useMyProgress";
 
 export default function MyAttendancePage() {
@@ -12,9 +13,7 @@ export default function MyAttendancePage() {
     <Page className="max-w-3xl">
       <PageHeader title="Davomat tarixi" />
       <div className="grid grid-cols-3 gap-3"><Kpi label="Davomat" value={fmt.pct(rate)} /><Kpi label="Kechikishlar" value={a.filter((x) => x.mark === "late").length} /><Kpi label="Qoldirilgan" value={a.filter((x) => x.mark === "absent").length} /></div>
-      <Panel><DataTable caption="Davomat tarixi" rows={a} rowKey={(x) => x.date + x.courseName} pageSize={20} columns={[
-        { key: "d", header: "Sana", cell: (x) => fmt.date(x.date) }, { key: "c", header: "Kurs", cell: (x) => x.courseName }, { key: "t", header: "Mavzu", cell: (x) => x.topic || "—" }, { key: "m", header: "Holat", cell: (x) => <StatusBadge kind="mark" value={x.mark} /> },
-      ]} /></Panel>
+      <Panel><AttendanceHistoryTable rows={a} /></Panel>
     </Page>
   );
 }

@@ -457,6 +457,11 @@ describe("attendance, grades and homework", () => {
     const p = st.get<StudentProgress>(`/students/${st.s.user.personId}/progress`);
     expect(p.attendance.length).toBeGreaterThan(0);
     expect(p.homework.length).toBeGreaterThan(0);
+    // Each history row has a stable, unique id: lessonId:studentId.
+    const ids = p.attendance.map((a) => a.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(p.attendance.every((a) => a.id === `${a.lessonId}:${st.s.user.personId}`)).toBe(true);
+    expect(st.get<StudentProgress>(`/students/${st.s.user.personId}/progress`).attendance.map((a) => a.id)).toEqual(ids);
   });
 });
 

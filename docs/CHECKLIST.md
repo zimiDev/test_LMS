@@ -1,7 +1,7 @@
 # Implementation and verification checklist
 
-Last full verification: **2026-12-01** (harness notes: Playwright logs benign "target closed" rejections from download waits; they do not affect results), build of concept v2.0 + operational UX redesign (v2.1).
-How: `npm test` (Vitest) · `npm run check` · `npm run build` · `node scripts/ui-check.mjs <dir>` (Playwright + Microsoft Edge, all five roles, desktop 1440 / tablet 1024 / phone 390).
+Last full verification: **2026-12-02**: pilot simplification (v2.2) + clickable attendance history. **Mock API only**: there is no backend yet, so every result below is against the in-browser mock (`client/src/mock`). The HTTP adapter and the FastAPI backend are unverified.
+How: `npm test` · `npm run check` · `npm run build` · `node scripts/ui-check.mjs <dir>` (Playwright + Microsoft Edge, all five roles, desktop 1440 / tablet 768 / phone 360).
 
 Legend: ✅ verified · ⚠️ verified with a known limitation · ⏳ needs the real backend
 
@@ -9,33 +9,36 @@ Legend: ✅ verified · ⚠️ verified with a known limitation · ⏳ needs the
 
 | Check | Result |
 | --- | --- |
-| Unit + contract tests | ✅ 61/61 (billing engine 17, API workflows 44) |
+| Unit + contract tests | ✅ 65/65 (billing engine 17, API workflows 48) |
 | TypeScript | ✅ no errors |
-| Production build | ✅ static `dist/public`; initial JS 130 KB gzip; exceljs (270 KB gzip) loads only on Excel export |
-| Browser workflows | ✅ 12/12 (see below) |
-| Measured tasks | ✅ 7/7 (see speed table) |
-| Dead-button sweep | ✅ 425 distinct buttons clicked on 39 screens (all 5 roles); 0 without effect. Buttons that would do nothing are disabled ("Bugun"/"Shu hafta" on the current period, "Standartga qaytarish" when already default) |
-| Manager money leak (navigation, blocked URLs, every manager screen's text, student card) | ✅ none |
-| Console errors | ✅ none (fixed: search dialog had no accessible title) |
-| Screens captured | ✅ 94 screenshots across roles and sizes |
-| English / broken date text on screen | ✅ none |
+| Production build | ✅ static `dist/public`; exceljs loads only on Excel export |
+| Browser workflows | ✅ 19/19 (full run + quick re-run after fixes) |
+| Measured tasks | ✅ 7/7 |
+| Dead-button sweep | ✅ 404 distinct buttons across all roles (full run); 0 without effect |
+| Page-wide horizontal overflow at 360 / 768 / 1440 | ✅ none on 118 screenshots (wide tables scroll inside their own box) |
+| Manager money leak | ✅ none |
+| Console errors · English or broken date text | ✅ none |
 
-## Workflows verified in the browser
+## Workflows verified in the browser (mock mode)
 
 | Workflow | Role / size | Status |
 | --- | --- | --- |
-| Finance hidden from navigation and blocked by URL; student card without money | Manager · desktop | ✅ |
-| Register: required fields only, optional folded, course → group table → computed first deadline, first payment, summary, receipt + ID | Admin · desktop | ✅ |
-| Existing phone → "Shu o'quvchini yangi kursga yozish" opens the existing profile with the enroll dialog | Admin · desktop | ✅ |
-| Payment from the debtor list in 3 steps; header facts; preview of closed months and remaining debt; double click creates one payment; list updates | Admin · desktop | ✅ |
-| Payment intake validation on a phone | Admin · phone | ✅ |
-| Student profile: header facts, 3 main actions, ⋯ menu (transfer, freeze, finish, archive), 6 tabs incl. activity history | Admin · desktop | ✅ |
-| Classroom calendar: no per-cell "+", hover a free period → lesson dialog prefilled with room/date/time | Admin · desktop | ✅ |
-| Attendance on a phone | Teacher · phone | ✅ |
-| Timetable: select, drag-and-drop with conflict feedback and undo | Admin · desktop | ✅ |
-| Course with price (validation, create) | Director · desktop | ✅ |
-| Monthly report → reconciliation checks → Excel: 10 sheets, required columns, SUBTOTAL totals, autofilter, ≥7 passing checks | Director · desktop | ✅ |
-| Own debt, deadline, receipts; "Yana" menu reaches every section | Student · phone | ✅ |
+| Finance hidden from navigation and blocked by URL; student profile without money | Manager · desktop | ✅ |
+| Register with first payment, receipt and ID; duplicate phone → enroll the existing student | Admin · desktop | ✅ |
+| Payment from the debtor list: course → amount → method, preview, double click = one payment, list updates | Admin · desktop | ✅ |
+| Click payment from the profile, student preselected, **no transaction number**; header balances and history update | Admin · desktop | ✅ |
+| Payment validation on a phone | Admin · phone | ✅ |
+| Profile header (courses & groups, total debt, overdue, next due), actions, ⋯ menu; no attendance or grade tab | Admin · desktop | ✅ |
+| Attendance gone for admin: nav, dashboard, students list, group detail, `/attendance` URL; no application intake | Admin · desktop | ✅ |
+| Every student name opens `/students/:id` (students, debts, payments, group, enrollments, reports) | Admin · desktop | ✅ |
+| Teacher lands on Davomat, own lessons only, no grades/homework/materials; mark → save → reopen shows the saved mark | Teacher · phone | ✅ |
+| Teacher save failure keeps marks; *Qayta saqlash* succeeds | Teacher · desktop | ✅ |
+| Recurring weekly form without dates or week navigation, group teacher, live conflict box; one-off mode has a date; room availability under the calendar | Admin · desktop | ✅ |
+| Classroom calendar hover-create; timetable drag-and-drop | Admin · desktop | ✅ |
+| Reports: manager sees no money sections; attendance by branch with drill-down; director Excel repeats period + branch; expenses = missing source | Manager, Director | ✅ |
+| Attendance history: click any cell or press Enter on a row → read-only record modal (stable id `lessonId:studentId`) | Student · phone, Director · desktop | ✅ |
+| Course with price; monthly report → Excel (10 sheets) | Director · desktop | ✅ |
+| Student: own debt, deadline, receipts | Student · phone | ✅ |
 
 ## Operational speed — before vs after (measured)
 

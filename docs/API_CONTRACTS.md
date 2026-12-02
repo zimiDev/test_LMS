@@ -65,7 +65,7 @@ The LMS frontend is complete and runs against an in-browser mock (`client/src/mo
 | GET | `/students/{id}` | `StudentRow` |
 | POST | `/students` | **Registration** — `RegisterInput { …person, branchId?, enrollments: [{ groupId, startDate, monthlyFee?, discount?, mode? }], firstPayment?: { amount, methodId, date, enrollmentIndex|null }, applicationId?, allowDuplicate? }` → `{ student, enrollments, payment|null, account, login }`. All-or-nothing. `409` duplicate phone / full group / locked month, `422` validation, `403` first payment without `payments.write`. |
 | PATCH | `/students/{id}` | profile fields and `status: active\|archived` (any `account`/`balance` key is ignored). Archiving with an active/frozen enrollment → `422`. |
-| GET | `/students/{id}/progress` | `StudentProgress` |
+| GET | `/students/{id}/progress` | `StudentProgress`; `attendance[]` rows are `AttendanceHistoryRow` with a stable `id` = `lessonId:studentId` (the history table opens a record by it) |
 | GET | `/students/{id}/account` | `StudentAccount` — `finance.read` in scope, or the student themself |
 | GET | `/enrollments?studentId=&groupId=&status=&branchId=` | `EnrollmentRow[]` |
 | POST | `/enrollments` | `{ studentId, groupId, startDate, monthlyFee?, discount?, mode? }` |

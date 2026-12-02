@@ -225,7 +225,7 @@ await workflow("admin: Click payment without a transaction number, from the stud
   await settle(page);
   const after = await page.locator("main dl").first().innerText();
   if (after === debtText) throw new Error("profile balances did not update after the payment");
-  await page.getByText("To'lovlar tarixi").waitFor();
+  await page.getByText("To'lovlar tarixi").first().waitFor();
   await shot(page, "flow-profile-after-payment", null, { full: true });
   await context.close();
 });
@@ -326,8 +326,8 @@ await workflow("teacher: a failed save keeps the marks and offers retry", async 
   await page.getByRole("button", { name: "Hammasi keldi" }).waitFor();
   const first = page.getByRole("radiogroup").first();
   await first.getByRole("radio", { name: "Kechikdi" }).click();
-  // Simulate the server failing: the mock adapter reads localStorage, so make the write throw once.
-  await page.evaluate(() => { const orig = Storage.prototype.setItem; let n = 0; Storage.prototype.setItem = function (k, v) { if (n++ === 0) { Storage.prototype.setItem = orig; throw new Error("Tarmoq xatosi"); } return orig.call(this, k, v); }; });
+  // Simulate the server failing once (mock adapter test hook).
+  await page.evaluate(() => { window.__mockFailNext = "PUT"; });
   await page.getByRole("button", { name: "Saqlash" }).click();
   await page.getByText("Saqlanmadi.").first().waitFor({ timeout: 5000 });
   if ((await first.getByRole("radio", { checked: true }).innerText()).trim() !== "Kechikdi") throw new Error("marks were lost after a failed save");
@@ -344,7 +344,7 @@ await workflow("timetable: recurring weekly form (group, weekdays, start, end, r
   const dlg = page.locator("[role=dialog]");
   await dlg.getByText("Haftalik jadval").first().waitFor();
   if (await dlg.locator("input[type=date]").count()) throw new Error("recurring form has a date field");
-  if (await dlg.getByRole("button", { name: /hafta|Oldingi|Keyingi/i }).count()) throw new Error("recurring form has week navigation");
+  if (await dlg.getByRole("button", { name: /^(Oldingi|Keyingi|Bugun)/ }).count()) throw new Error("recurring form has week navigation");
   await dlg.getByRole("combobox", { name: "Guruh" }).click();
   await page.getByRole("option").nth(1).click();
   await dlg.getByText("(guruh ustozi)").waitFor();
@@ -365,7 +365,7 @@ await workflow("reports: sections, shared filters, branch drill-down, Excel with
   const sections = await page.getByRole("navigation", { name: "Hisobot bo'limlari" }).innerText();
   for (const s of ["To'lovlar", "Qarzlar", "Xarajatlar"]) if (sections.includes(s)) throw new Error(`manager sees ${s} report`);
   await page.getByRole("button", { name: "Davomat", exact: true }).click(); await settle(page);
-  await page.getByText("Filiallar bo'yicha").waitFor();
+  await page.getByText("Filiallar bo'yicha").first().waitFor();
   await page.locator("main table").first().locator("tbody tr").first().click(); await settle(page);
   if (!page.url().includes("branch=")) throw new Error("branch drill-down did not filter");
   await shot(page, "flow-reports-manager-branch", null, { full: true });
@@ -440,6 +440,35 @@ await workflow("director: monthly accounting report → checks → Excel with 10
   if (checks < 7) throw new Error(`summary shows ${checks} passing checks`);
   report.workflows.push(`INFO excel: ${names.join(" | ")}`);
   await context.close();
+});
+
+await workflow("attendance history: every row opens its record (click on any cell, keyboard Enter)", async () => {
+  const { context, page } = await session("student.demo", "phone");
+  await page.goto(`${BASE}/my/attendance`); await settle(page);
+  const rows = page.locator("main tbody tr");
+  if ((await rows.first().getAttribute("tabindex")) !== "0") throw new Error("row is not focusable");
+  const cursor = await rows.first().evaluate((el) => getComputedStyle(el).cursor);
+  if (cursor !== "pointer") throw new Error(`row cursor is ${cursor}`);
+  const date = (await rows.nth(1).locator("td").first().innerText()).trim();
+  await rows.nth(1).locator("td").nth(2).click(); // the topic cell
+  const dlg = page.getByRole("dialog", { name: "Davomat yozuvi" });
+  await dlg.waitFor();
+  for (const t of ["Sana", "Kurs", "Dars mavzusi", "Holat"]) await dlg.getByText(t, { exact: true }).waitFor();
+  if (!(await dlg.innerText()).includes(date)) throw new Error("modal shows another record");
+  await shot(page, "flow-attendance-history-modal");
+  await dlg.getByRole("button", { name: "Yopish" }).last().click();
+  await rows.first().focus();
+  await shot(page, "flow-attendance-history-focus");
+  await page.keyboard.press("Enter");
+  await dlg.waitFor();
+  await page.keyboard.press("Escape");
+  await context.close();
+  const d = await session("director.demo", "desktop");
+  await d.page.goto(`${BASE}/students/s-1`); await settle(d.page);
+  await d.page.getByRole("tab", { name: "Davomat" }).click();
+  await d.page.locator("main tbody tr").first().locator("td").last().click(); // the status badge cell
+  await d.page.getByRole("dialog", { name: "Davomat yozuvi" }).waitFor();
+  await d.context.close();
 });
 
 await workflow("student: sees own debt, deadline and receipts on a phone", async () => {

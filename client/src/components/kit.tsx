@@ -271,6 +271,8 @@ type TableProps<T> = {
   error?: ApiError | null;
   onRetry?: () => void;
   onRowClick?: (row: T) => void;
+  /** Accessible name of a clickable row (what Enter opens). */
+  rowLabel?: (row: T) => string;
   selectedKey?: string | null;
   empty?: ReactNode;
   pageSize?: number;
@@ -278,7 +280,7 @@ type TableProps<T> = {
   server?: { total: number; page: number; pageSize: number; onPage: (page: number) => void };
   caption: string;
 };
-function DataTableInner<T>({ columns, rows, rowKey, loading, error, onRetry, onRowClick, selectedKey, empty, pageSize = 50, server, caption }: TableProps<T>) {
+function DataTableInner<T>({ columns, rows, rowKey, loading, error, onRetry, onRowClick, rowLabel, selectedKey, empty, pageSize = 50, server, caption }: TableProps<T>) {
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 } | null>(null);
   const [page, setPage] = useState(1);
   useEffect(() => setPage(1), [rows?.length]);
@@ -317,8 +319,12 @@ function DataTableInner<T>({ columns, rows, rowKey, loading, error, onRetry, onR
             )) : visible.map((row) => {
               const key = rowKey(row);
               return (
-                <tr key={key} aria-selected={selectedKey === key || undefined} onClick={onRowClick ? (e) => { if ((e.target as HTMLElement).closest("a,button,input,select,label")) return; onRowClick(row); } : undefined}
-                  className={cn("border-b last:border-b-0 hover:bg-muted/60", onRowClick && "cursor-pointer", selectedKey === key && "bg-accent hover:bg-accent")}>
+                <tr key={key} aria-selected={selectedKey === key || undefined}
+                  // Clickable rows: whole row opens, inner links/buttons keep their own action; Enter/Space from the keyboard.
+                  onClick={onRowClick ? (e) => { if ((e.target as HTMLElement).closest("a,button,input,select,label")) return; onRowClick(row); } : undefined}
+                  onKeyDown={onRowClick ? (e) => { if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return; e.preventDefault(); onRowClick(row); } : undefined}
+                  tabIndex={onRowClick ? 0 : undefined} aria-label={onRowClick && rowLabel ? rowLabel(row) : undefined}
+                  className={cn("border-b last:border-b-0 hover:bg-muted/60", onRowClick && "cursor-pointer focus-visible:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", selectedKey === key && "bg-accent hover:bg-accent")}>
                   {columns.map((c) => <td key={c.key} className={cn("px-3 py-2.5 align-middle", c.align === "right" && "text-right", c.className)}>{c.cell(row)}</td>)}
                 </tr>
               );

@@ -431,6 +431,8 @@ export interface TeacherReport {
   atRisk: { studentId: ID; name: string; groupName: string; attendanceRate: number | null; averageGrade: number | null; reason: string }[];
 }
 
+/** One student's mark on one lesson. `id` is stable: `${lessonId}:${studentId}`. */
+export interface AttendanceHistoryRow { id: string; lessonId: ID; date: string; start: string; end: string; courseName: string; groupName: string; teacherName: string; mark: AttendanceMark; topic: string; note: string }
 export interface StudentProgress {
   student: Student;
   courses: {
@@ -442,7 +444,7 @@ export interface StudentProgress {
     averageGrade: number | null;
     grades: { date: string; value: number; topic: string }[];
   }[];
-  attendance: { date: string; courseName: string; mark: AttendanceMark; topic: string }[];
+  attendance: AttendanceHistoryRow[];
   homework: { lessonId: ID; date: string; courseName: string; text: string; due: string }[];
 }
 

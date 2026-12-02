@@ -1318,7 +1318,7 @@ function progress(ctx: Ctx, studentId: string): StudentProgress {
   if (isRole(ctx, "teacher")) { const own = teacherGroupIds(ctx); ens = ens.filter((e) => own.has(e.groupId)); }
   const groupIds = new Set(ens.map((e) => e.groupId));
   const lessons = data.lessons.filter((l) => groupIds.has(l.groupId)).sort((a, b) => b.date.localeCompare(a.date));
-  const attendance = lessons.flatMap((l) => (data.attendance[l.id] ?? []).filter((r) => r.studentId === studentId).map((r) => ({ date: l.date, courseName: byId(data.courses, l.courseId)?.name ?? "—", mark: r.mark, topic: l.topic })));
+  const attendance = lessons.flatMap((l) => (data.attendance[l.id] ?? []).filter((r) => r.studentId === studentId).map((r) => { const t = byId(data.teachers, l.teacherId); return { id: `${l.id}:${r.studentId}`, lessonId: l.id, date: l.date, start: l.start, end: l.end, courseName: byId(data.courses, l.courseId)?.name ?? "—", groupName: byId(data.groups, l.groupId)?.name ?? "—", teacherName: t ? fullName(t) : "—", mark: r.mark, topic: l.topic, note: r.note ?? "" }; }));
   const today = todayIso();
   const homework = lessons.filter((l) => l.homework && l.status !== "cancelled" && l.date >= isoDate(addDays(new Date(), -14))).map((l) => {
     const next = data.lessons.filter((x) => x.groupId === l.groupId && x.date > l.date && x.status !== "cancelled").sort((a, b) => a.date.localeCompare(b.date))[0];

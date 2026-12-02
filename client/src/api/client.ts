@@ -75,6 +75,9 @@ async function viaMock<T>(method: string, path: string, { query, body }: Options
   // No artificial latency: the UI must feel instant. Set VITE_MOCK_LATENCY_MS to exercise loading states.
   const latency = Number(import.meta.env.VITE_MOCK_LATENCY_MS) || 0;
   if (latency) await new Promise((resolve) => setTimeout(resolve, latency));
+  // Test hook (mock mode only): the browser check sets window.__mockFailNext = "PUT" to make the next such request fail like a network error.
+  const w = window as unknown as { __mockFailNext?: string };
+  if (w.__mockFailNext === method) { delete w.__mockFailNext; throw new ApiError(0, "Server bilan aloqa yo'q."); }
   return handleMockRequest<T>({ method, path, query: query ?? {}, body, token: getTokenFromCookie() });
 }
 
