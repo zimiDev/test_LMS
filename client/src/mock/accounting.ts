@@ -144,6 +144,11 @@ export function buildMonthlyReport(db: MockDb, month: string, branchId: string |
     check("rollforward", tl("Boshlang'ich + hisoblangan − tuzatishlar − qabul qilingan + qaytarilgan = yakuniy qoldiq"), t("closing"), t("opening") + t("charges") - t("adjustments") - t("received") + t("refunds")),
     check("complete", tl("Har bir to'lovda kvitansiya, usul va qabul qilgan xodim bor"), txs.length, complete),
   ];
+  const idByCode = new Map(db.students.map((s) => [s.code, s.id]));
+  for (const sh of sheets) {
+    for (const row of sh.rows) if (typeof row.studentCode === "string" && !row.studentId) row.studentId = idByCode.get(row.studentCode) ?? null;
+    for (const c of sh.columns) if (c.key === "studentName") c.link = "student";
+  }
   return {
     sheets, checks, checksOk: checks.every((c) => c.ok),
     totals: { opening: t("opening"), charged: t("charges"), discounts: t("discounts"), adjustments: t("adjustments"), received: t("received"), refunds: t("refunds"), net: t("received") - t("refunds"),

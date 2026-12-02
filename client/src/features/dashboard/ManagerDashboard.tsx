@@ -40,9 +40,9 @@ export default function ManagerDashboard() {
       {net.error ? <ErrorState error={net.error} onRetry={() => net.refetch()} /> : (
         <KpiRow>
           <Kpi label={tl("Faol o'quvchilar")} value={students ?? "…"} href={s.branch ? `/students?branch=${s.branch}` : "/students"} />
-          <Kpi label={tl("Davomat (30 kun)")} value={net.data ? fmt.pct(attendance) : "…"} />
+          <Kpi label={tl("Davomat (30 kun)")} value={net.data ? fmt.pct(attendance) : "…"} href={s.branch ? `/reports?section=attendance&branch=${s.branch}` : "/reports?section=attendance"} />
           <Kpi label={tl("Bugungi darslar")} value={ops.data?.todayLessons.length ?? "…"} href={s.branch ? `/timetable?branch=${s.branch}` : "/timetable"} />
-          <Kpi label={tl("Davomat kiritilmagan")} value={ops.data?.missingAttendance.length ?? "…"} tone={ops.data?.missingAttendance.length ? "warning" : undefined} />
+          <Kpi label={tl("Davomat kiritilmagan")} value={ops.data?.missingAttendance.length ?? "…"} tone={ops.data?.missingAttendance.length ? "warning" : undefined} href={s.branch ? `/reports?section=attendance&branch=${s.branch}` : "/reports?section=attendance"} />
         </KpiRow>
       )}
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">

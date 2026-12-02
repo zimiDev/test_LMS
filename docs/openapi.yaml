@@ -213,8 +213,14 @@ paths:
     get:
       tags: [accounting]
       description: "accounting.export or accounting.approve. The month's report for a scope: approved/archived snapshot, else the open draft, else a live build (status live, version 0). Administrators are pinned to their own branch."
-      parameters: [{ name: month, in: query, required: true, schema: { type: string, pattern: "^\\d{4}-\\d{2}$" } }, { $ref: "#/components/parameters/branchId" }]
+      parameters: [{ name: month, in: query, required: true, schema: { type: string, pattern: "^\\d{4}-\\d{2}$" } }, { $ref: "#/components/parameters/branchId" }, { name: summary, in: query, schema: { type: string, enum: ["1"] }, description: "sheets without rows (rowCount instead)" }]
       responses: { "200": { description: "AccountingMonthly { report: MonthlyReport, prepared: boolean, versions: MonthlyReportSummary[] }" }, "403": { $ref: "#/components/responses/Error" } }
+  /accounting/monthly/{code}:
+    get:
+      tags: [accounting]
+      description: "One worksheet (01…06) of the month's report with its rows, for the same scope rules as /accounting/monthly. Rows with a student carry studentId."
+      parameters: [{ name: code, in: path, required: true, schema: { type: string } }, { name: month, in: query, required: true, schema: { type: string } }, { $ref: "#/components/parameters/branchId" }]
+      responses: { "200": { description: ReportSheet }, "404": { $ref: "#/components/responses/Error" } }
   /accounting/reports:
     get: { tags: [accounting], parameters: [{ name: month, in: query, schema: { type: string } }], responses: { "200": { description: "MonthlyReportSummary[]" } } }
     post: { tags: [accounting], description: "accounting.approve (director) — create v1 draft or refresh the open draft for all branches or one", requestBody: { content: { application/json: { schema: { type: object, required: [month], properties: { month: { type: string, pattern: "^\\d{4}-\\d{2}$" }, branchId: { type: string, nullable: true } } } } } }, responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MonthlyReport" } } } }, "409": { $ref: "#/components/responses/Error" } } }

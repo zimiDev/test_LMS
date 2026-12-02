@@ -189,8 +189,8 @@ describe("payments, debts and corrections", () => {
   });
   it("only refunds up to the advance (director); the administrator cannot refund", () => {
     const admin = as("director.demo");
-    const d = debtor(admin);
-    admin.send("POST", "/payments", { studentId: d.studentId, amount: d.debt + 80_000, methodId: "pm-cash", date: today() });
+    const d = debtor(as("admin.demo"));
+    as("admin.demo").send("POST", "/payments", { studentId: d.studentId, amount: d.debt + 80_000, methodId: "pm-cash", date: today() });
     expect(status(() => admin.send("POST", "/payments", { studentId: d.studentId, kind: "refund", amount: 90_000, methodId: "pm-cash", date: today(), note: "x" }))).toBe(422);
     expect(status(() => admin.send("POST", "/payments", { studentId: d.studentId, kind: "refund", amount: 80_000, methodId: "pm-cash", date: today() }))).toBe(422); // reason required
     expect(status(() => as("admin.demo").send("POST", "/payments", { studentId: d.studentId, kind: "refund", amount: 10_000, methodId: "pm-cash", date: today(), note: "x" }))).toBe(403);
@@ -688,14 +688,14 @@ describe("roles v2.4: branch isolation, manager prices, holidays in moves", () =
     expect(status(() => admin.send("PATCH", `/courses/${c.id}`, { monthlyFee: 1 }))).toBe(403);
   });
   it("moves a weekly series across a holiday: the holiday date is closed, later weeks move", () => {
-    const d = as("director.demo");
+    const director = as("director.demo"), d = as("manager.demo");
     const future = d.get<LessonRow[]>("/lessons", { from: today(), to: iso(new Date(Date.now() + 70 * 86400000)) }).filter((l) => l.seriesId && l.status === "scheduled" && !l.attendanceTaken && l.date > today());
     const first = future[0];
     const series = future.filter((l) => l.seriesId === first.seriesId).sort((a, b) => a.date.localeCompare(b.date));
     expect(series.length).toBeGreaterThan(2);
     const shifted = (iso_: string) => { const x = new Date(`${iso_}T00:00:00`); x.setDate(x.getDate() + 1); return iso(x); };
     // A holiday on the day the second lesson moves to.
-    d.send("POST", "/holidays", { date: shifted(series[1].date), name: "TEST bayram", branchId: null });
+    director.send("POST", "/holidays", { date: shifted(series[1].date), name: "TEST bayram", branchId: null });
     const fresh = d.get<LessonRow[]>("/lessons", { from: today(), to: iso(new Date(Date.now() + 70 * 86400000)) }).filter((l) => l.seriesId === first.seriesId && l.status === "scheduled").sort((a, b) => a.date.localeCompare(b.date));
     const r = d.send<{ changed: number; holidays: number }>("PATCH", `/lessons/${fresh[0].id}`, { date: shifted(fresh[0].date), scope: "following", ignoreConflicts: true });
     expect(r.changed).toBe(fresh.length);
@@ -705,7 +705,7 @@ describe("roles v2.4: branch isolation, manager prices, holidays in moves", () =
     expect(moved.filter((l) => l.status === "scheduled").length).toBe(fresh.length - 1);
   });
   it("still names the affected date, time and resource for a real conflict", () => {
-    const d = as("director.demo");
+    const d = as("manager.demo");
     const ls = d.get<LessonRow[]>("/lessons", { from: today(), to: iso(new Date(Date.now() + 14 * 86400000)) }).filter((l) => l.status === "scheduled" && l.date > today());
     const a = ls[0], b = ls.find((l) => l.date === a.date && l.roomId !== a.roomId && l.groupId !== a.groupId && (l.start >= a.end || l.end <= a.start));
     if (!b) return;
@@ -713,5 +713,54 @@ describe("roles v2.4: branch isolation, manager prices, holidays in moves", () =
     const c = plan.conflicts.find((x) => x.kind === "room")!;
     expect(c).toMatchObject({ date: a.date, start: a.start });
     expect(c.label).toContain(a.roomName);
+  });
+});
+
+describe("roles v2.5: the director watches money and the timetable", () => {
+  it("lets the director read payments, debts and lessons of every branch", () => {
+    const d = as("director.demo");
+    expect(new Set(d.get<PaymentsPage>("/payments", { pageSize: 500 }).items.map((p) => p.branchId)).size).toBeGreaterThan(1);
+    expect(d.get<DebtsPage>("/debts", { pageSize: 5 }).items.length).toBeGreaterThan(0);
+    expect(new Set(d.get<LessonRow[]>("/lessons", { from: daysAgo(7), to: today() }).map((l) => l.branchId)).size).toBeGreaterThan(1);
+  });
+  it("refuses new payments and every timetable write from the director", () => {
+    const d = as("director.demo"), admin = as("admin.demo");
+    const s = admin.get<DebtsPage>("/debts", { pageSize: 1 }).items[0];
+    for (const p of ["payments.write", "lessons.write", "groups.write"]) expect(d.s.permissions).not.toContain(p);
+    expect(status(() => d.send("POST", "/payments", { studentId: s.studentId, amount: 1000, methodId: "pm-cash" }))).toBe(403);
+    expect(status(() => d.send("POST", "/students", { lastName: "TEST", firstName: "Dir", phone: "+998 90 555 44 33", enrollments: [{ groupId: "g-a1b", startDate: today() }], firstPayment: { amount: 1000, methodId: "pm-cash" } }))).toBe(403);
+    const l = d.get<LessonRow[]>("/lessons", { from: today(), to: iso(new Date(Date.now() + 7 * 86400000)) }).find((x) => x.status === "scheduled")!;
+    expect(status(() => d.send("PATCH", `/lessons/${l.id}`, { start: "08:00" }))).toBe(403);
+    expect(status(() => d.send("POST", `/lessons/${l.id}/cancel`, { reason: "x" }))).toBe(403);
+    expect(status(() => d.send("POST", "/lessons", { groupId: l.groupId, date: l.date, start: "08:00", end: "09:00", roomId: l.roomId }))).toBe(403);
+    expect(status(() => d.send("PUT", `/groups/${l.groupId}/schedule`, { days: [1], startTime: "10:00", endTime: "11:30", roomId: l.roomId }))).toBe(403);
+    expect(status(() => d.send("PUT", "/roles/director", { permissions: [...d.s.permissions, "payments.write"] }))).toBe(422);
+  });
+  it("lets the administrator take payments in their branch and the manager create lessons", () => {
+    const admin = as("admin.demo"), m = as("manager.demo");
+    const s = admin.get<DebtsPage>("/debts", { pageSize: 1 }).items[0];
+    expect(admin.send<{ payment: PaymentRow }>("POST", "/payments", { studentId: s.studentId, amount: 1000, methodId: "pm-cash" }).payment.branchId).toBe("b-chi");
+    const g = m.get<{ id: string; roomId: string; branchId: string }[]>("/groups").find((x) => x.branchId === "b-yun")!;
+    const date = iso(new Date(Date.now() + 9 * 86400000));
+    const r = m.send<{ id: string }>("POST", "/lessons", { groupId: g.id, date, start: "08:00", end: "09:00", roomId: g.roomId, ignoreConflicts: true });
+    expect(r.id).toBeTruthy();
+  });
+});
+
+describe("monthly report loads in steps", () => {
+  it("returns totals without rows first, then one sheet on demand, matching the full report", () => {
+    const m = as("manager.demo");
+    const month = monthsAgo(1);
+    const full = m.get<{ report: MonthlyReport }>("/accounting/monthly", { month, branchId: "b-chi" }).report;
+    const sum = m.get<{ report: MonthlyReport }>("/accounting/monthly", { month, branchId: "b-chi", summary: "1" }).report;
+    expect(sum.totals).toEqual(full.totals);
+    expect(sum.sheets.every((s) => s.rows.length === 0)).toBe(true);
+    expect(sum.sheets.map((s) => s.rowCount)).toEqual(full.sheets.map((s) => s.rows.length));
+    const debts = m.get<MonthlyReport["sheets"][number]>("/accounting/monthly/04", { month, branchId: "b-chi" });
+    expect(debts.rows.reduce((t, r) => t + Number(r.closing), 0)).toBe(full.totals.debt);
+    expect(debts.rows.every((r) => typeof r.studentId === "string")).toBe(true);
+    const pays = m.get<MonthlyReport["sheets"][number]>("/accounting/monthly/03", { month, branchId: "b-chi" });
+    expect(pays.rows.reduce((t, r) => t + Number(r.amount), 0)).toBe(full.totals.net);
+    expect(status(() => as("teacher.demo").get("/accounting/monthly/04", { month }))).toBe(403);
   });
 });

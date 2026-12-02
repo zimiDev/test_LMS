@@ -5,7 +5,7 @@
 import type { Permission, Role } from "@/app/permissions";
 import { http, type Query } from "./client";
 import type {
-  AccountingMonthly,
+  AccountingMonthly, ReportSheet,
   EditScope, PlanCheck, Adjustment, AdminDashboard, AdminReport, Application, AttendanceRecord, AuditEntry, BalanceSummary, BillingMode, BillingSettings, Branch, BranchReport, Conflict, Course, CourseRow,
   DebtRow, Discount, Enrollment, EnrollmentRow, EnrollmentStatus, FinanceSummary, Group, GroupRow, Holiday, Lesson, LessonRow, LessonSheet, Material, Money, MonthlyReport,
   MonthlyReportSummary, MyAccount, NetworkReport, ReportSectionKey, SectionReport, Paged, Payment, PaymentMethod, PaymentRow, Room, RolePermissions, SearchHit, Session, Student, StudentAccount, StudentProgress,
@@ -130,7 +130,12 @@ export const api = {
     saveSettings: (input: BillingSettings) => http.put<BillingSettings>("/billing-settings", input),
   },
   accounting: {
+    /** Full report (rows included) — used for the Excel workbook. */
     monthly: (month: string, branchId?: string) => http.get<AccountingMonthly>("/accounting/monthly", { month, branchId }),
+    /** Totals, checks and sheet headers without rows: the report screen's first, fast load. */
+    monthlySummary: (month: string, branchId?: string) => http.get<AccountingMonthly>("/accounting/monthly", { month, branchId, summary: "1" }),
+    /** One sheet with its rows, loaded when the user opens it. */
+    monthlySheet: (month: string, code: string, branchId?: string) => http.get<ReportSheet>(`/accounting/monthly/${code}`, { month, branchId }),
     list: (query?: Query) => http.get<MonthlyReportSummary[]>("/accounting/reports", query),
     get: (id: string) => http.get<MonthlyReport>(`/accounting/reports/${id}`),
     generate: (month: string, branchId?: string | null) => http.post<MonthlyReport>("/accounting/reports", { month, branchId: branchId || null }),

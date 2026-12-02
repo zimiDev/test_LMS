@@ -38,6 +38,12 @@ The complete, independently deployable **LMS frontend** for Kingdom Education: a
 - `node scripts/ui-check.mjs <dir> --lang ru` renders every role × size in Russian and reports untranslated words (words not found in stored data), missing keys, raw `{0}` placeholders and clipped labels; the `i18n:` workflow checks switching inside open forms and dialogs, reload, sign-in and sign-out.
 - The mock API answers in the current language (errors, report sections, Excel sheet titles and columns).
 
+## Roles v2.5 and navigation (2026-12-02)
+
+- Director: views payments, debts and the timetable of all branches; **no new payments** (`payments.write` locked) and **no timetable/group writes** (`lessons.write`, `groups.write` locked); keeps refunds/corrections, holidays, accounting approval. Only the branch administrator accepts payments; manager + administrator manage the timetable. Mock DB v7 strips the locked grants.
+- Hisobotlar opens on the monthly report: filters + one "Excel yuklab olish", four total cards that link to the records behind them (`detail=`), folded details. Totals load first (`summary=1`), sheets on open (`/accounting/monthly/{code}`), the workbook on export.
+- Whole cards and rows are clickable (dashboard tiles, report totals, debts, rosters, payments). Student names open `/students/:id` with the relevant tab (`?tab=money` from money lists). Inner links keep their own action. `app/scrollMemory.ts` restores the scroll position on back/forward; filters live in the URL.
+
 ## Roles v2.4 (2026-12-02)
 
 - `ROLE_LOCKED` (permissions.ts) lists what each role can never get; `PUT /roles` refuses it (422) and `effectivePermissions` drops it from stored grants.
@@ -48,7 +54,7 @@ The complete, independently deployable **LMS frontend** for Kingdom Education: a
 - Unauthorized URL / other branch's record → silent redirect to the landing page (`ErrorState` redirects on 403). Sign-in always opens the landing page.
 - No Yozilishlar page (`/enrollments` → `/students`). Monthly accounting lives in Hisobotlar (`/reports?section=accounting`, `GET /accounting/monthly`); workbook v2 has 6 sheets, payments split per allocation with the receipt total once; expenses have no source.
 - A holiday inside a moved series closes only that date (`PATCH /lessons/{id}` → `holidays`).
-- Mock DB version 6 migrates v3–v5 in place (role defaults reset, reports rebuilt).
+- Mock DB version 6 migrates v3–v5 in place (role defaults reset, reports rebuilt); v7 (v2.5) removes the director's locked grants.
 
 ## Pilot simplification (v2.2, 2026-12-02)
 

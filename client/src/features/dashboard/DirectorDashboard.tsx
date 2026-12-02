@@ -24,15 +24,15 @@ export default function DirectorDashboard() {
         actions={<><Button asChild variant="outline"><Link href="/reports?section=accounting"><FileSpreadsheet />{tl("Oylik hisobot")}</Link></Button><Button asChild><Link href="/payments"><Wallet />{tl("To'lovlar")}</Link></Button></>} />
       {fin.error ? <ErrorState error={fin.error} onRetry={() => fin.refetch()} /> : (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Stat label={tl("Tushum · {0}", f ? fmt.month(f.month) : "")}>{f ? fmt.amount(f.received) : "…"}</Stat>
-          <Stat label={tl("Bugun qabul qilindi")}>{f ? fmt.amount(f.receivedToday) : "…"}</Stat>
-          <Stat label={tl("Qarz · {0} o'quvchi", f?.debtors ?? "…")} tone="danger">{f ? fmt.amount(f.totalDebt) : "…"}</Stat>
-          <Stat label={tl("Faol o'quvchilar")}>{net.data?.totals.activeStudents ?? "…"}</Stat>
+          <Stat href="/payments?period=month" label={tl("Tushum · {0}", f ? fmt.month(f.month) : "")}>{f ? fmt.amount(f.received) : "…"}</Stat>
+          <Stat href="/payments?period=today" label={tl("Bugun qabul qilindi")}>{f ? fmt.amount(f.receivedToday) : "…"}</Stat>
+          <Stat href="/debts?filter=all" label={tl("Qarz · {0} o'quvchi", f?.debtors ?? "…")} tone="danger">{f ? fmt.amount(f.totalDebt) : "…"}</Stat>
+          <Stat href="/students" label={tl("Faol o'quvchilar")}>{net.data?.totals.activeStudents ?? "…"}</Stat>
         </div>
       )}
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
         <Panel title={tl("Filiallar")} actions={<span className="text-xs text-muted-foreground">{tl("Qatorni bosing — filial hisoboti")}</span>}>
-          <DataTable caption={tl("Filiallar bo'yicha")} rows={net.data ? rows : undefined} loading={net.isLoading} error={net.error} rowKey={(r) => r.branchId} onRowClick={(r) => navigate(`/reports?branch=${r.branchId}`)}
+          <DataTable caption={tl("Filiallar bo'yicha")} rows={net.data ? rows : undefined} loading={net.isLoading} error={net.error} rowKey={(r) => r.branchId} onRowClick={(r) => navigate(`/reports?section=accounting&branch=${r.branchId}`)}
             columns={[
               { key: "n", header: tl("Filial"), cell: (r) => <b>{r.branchName}</b> },
               { key: "s", header: tl("O'quvchilar"), align: "right", cell: (r) => <span className="num">{r.activeStudents}</span>, sortValue: (r) => r.activeStudents },

@@ -62,7 +62,8 @@ export const FINANCE_PERMISSIONS: Permission[] = ["finance.read", "payments.writ
  *  - Teachers never see money.
  */
 export const ROLE_LOCKED: Record<Role, Permission[]> = {
-  director: [],
+  // v2.5: the director watches money and the timetable but does not take payments or build the schedule.
+  director: ["payments.write", "lessons.write", "groups.write"],
   manager: ["payments.write", "payments.correct", "paymentMethods.manage", "billing.manage", "accounting.approve", "attendance.write", "roles.manage", "users.manage", "settings.manage", "branches.manage"],
   admin: ["payments.correct", "courses.write", "accounting.approve", "attendance.write", "attendance.read", "paymentMethods.manage", "billing.manage", "roles.manage", "users.manage", "settings.manage", "branches.manage", "audit.read", "reports.network"],
   teacher: [...FINANCE_PERMISSIONS, "students.write", "enrollments.write", "courses.write", "groups.write", "teachers.write", "rooms.write", "lessons.write", "users.manage", "roles.manage", "branches.manage", "settings.manage", "audit.read"],
@@ -96,8 +97,8 @@ export function effectivePermissions(role: Role, stored: Permission[]): Permissi
 /** Default matrix. The director can change it (Sozlamalar → Rollar va huquqlar). */
 export const DEFAULT_ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   director: [
-    "students.read", "students.write", "enrollments.write", "courses.write", "groups.write", "teachers.write", "rooms.write", "lessons.write", "academic.read",
-    "attendance.read", "attendance.write", "reports.network", "reports.branch", "finance.read", "payments.write", "payments.correct", "paymentMethods.manage", "billing.manage",
+    "students.read", "students.write", "enrollments.write", "courses.write", "teachers.write", "rooms.write", "academic.read",
+    "attendance.read", "attendance.write", "reports.network", "reports.branch", "finance.read", "payments.correct", "paymentMethods.manage", "billing.manage",
     "accounting.export", "accounting.approve", "users.manage", "roles.manage", "branches.manage", "settings.manage", "audit.read",
   ],
   manager: [

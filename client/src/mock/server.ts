@@ -13,6 +13,7 @@ import type { LessonSheet,
   Lesson, LessonRow, MonthlyReport, MonthlyReportSummary, NetworkReport, Paged, Payment, PaymentRow, Person, ReportCard, ReportSectionKey, SectionReport, Session, SheetColumn, SheetRow,
   Student, StudentAccount, StudentProgress, StudentRow,
   TeacherReport, TeacherRow, User,
+  AccountingMonthly,
 } from "@/api/contracts";
 import { ApiError } from "@/api/client";
 import { addDaysIso, currentVersion, monthOf, prevMonth } from "@/domain/billing";
@@ -39,7 +40,7 @@ function getDb(): MockDb {
 /** Upgrades a stored demo database in place so existing records (attendance, grades, payments…) survive. */
 function migrate(data: MockDb): boolean {
   if (data.version === MOCK_DB_VERSION) return true;
-  if (![3, 4, 5].includes(data.version)) return false;
+  if (![3, 4, 5, 6].includes(data.version)) return false;
   if (data.version === 3) {
     // v4 (pilot 2026-12-02): attendance reporting is its own permission; payment methods no longer require a transaction number.
     (["director", "manager"] as const).forEach((r) => { const p = data.rolePermissions[r]; if (p && !p.includes("attendance.read")) p.push("attendance.read"); });
@@ -60,6 +61,8 @@ function migrate(data: MockDb): boolean {
     // Accounting workbook v2 (6 sheets): rebuild stored reports so every version exports the same structure.
     data.reports.forEach((r) => Object.assign(r, buildMonthlyReport(data, r.month, r.branchId)));
   }
+  // v7 (2026-12-02, roles v2.5): the director no longer takes payments or edits the timetable/groups.
+  if (data.version < 7) { const d = data.rolePermissions.director; if (d) data.rolePermissions.director = d.filter((p) => !roleLocked("director", p)); }
   data.version = MOCK_DB_VERSION;
   try { store()?.setItem(STORAGE_KEY, JSON.stringify(data)); } catch { /* keep in memory */ }
   return true;
@@ -595,6 +598,7 @@ function students(ctx: Ctx, method: string, id: string | undefined, sub: string 
  */
 function register(ctx: Ctx, body: any) {
   const data = getDb();
+  if (body.firstPayment && Number(body.firstPayment.amount) > 0 && !can(ctx, "payments.write")) fail(403, tl("To'lov qabul qilish huquqi yo'q"));
   required(body, { lastName: tl("Familiya"), firstName: tl("Ism"), phone: tl("Telefon") });
   const digits = String(body.phone).replace(/\D/g, "");
   if (digits.length < 9) fail(422, tl("Telefon raqamini to'liq kiriting."));
@@ -1252,10 +1256,16 @@ function accounting(ctx: Ctx, method: string, id: string | undefined, rid: strin
   const mayOpen = (r: MonthlyReport) => !BRANCH_PINNED.includes(ctx.user.role) || r.branchId === ctx.user.branchId;
   const versionsOf = (month: string, scope: string | null) => data.reports.filter((r) => r.month === month && r.branchId === scope).sort((a, b) => b.version - a.version).map(summary);
   if (id === "monthly" && method === "GET") {
-    const month = String(query.month ?? "");
+    const res = monthlyOf(String(query.month ?? ""), scopeOf(query.branchId));
+    // GET /accounting/monthly/{code}: one sheet with its rows (opened on demand).
+    if (rid) return res.report.sheets.find((s) => s.code === rid) ?? fail(404, tl("Varaq topilmadi"));
+    // summary=1: totals, checks and sheet headers only — the screen loads rows when a section is opened.
+    if (query.summary) return { ...res, report: { ...res.report, sheets: res.report.sheets.map((s) => ({ ...s, rowCount: s.rows.length, rows: [] })) } };
+    return res;
+  }
+  function monthlyOf(month: string, scope: string | null): AccountingMonthly {
     if (!/^\d{4}-\d{2}$/.test(month)) fail(422, tl("Oyni tanlang"));
     if (month > monthOf(todayIso())) fail(422, tl("Kelgusi oy uchun hisobot yo'q."));
-    const scope = scopeOf(query.branchId);
     const latest = latestReport(month, scope);
     const prepared = latest ? summary(latest) : null;
     if (latest && (latest.status === "approved" || latest.status === "archived")) return { report: latest, prepared, versions: versionsOf(month, scope) };

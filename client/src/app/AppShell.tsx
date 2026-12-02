@@ -11,6 +11,7 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/
 import { cn } from "@/lib/utils";
 import { useAuth, useSession } from "./auth";
 import { CommandPalette } from "./CommandPalette";
+import { useScrollMemory } from "./scrollMemory";
 import { MOBILE_FIRST, NAVIGATION, ROLE_LABEL, ROLE_SCOPE, type NavGroup } from "./permissions";
 import { accessFor, allowed } from "./routes";
 import { toggleTheme, useTheme } from "./theme";
@@ -89,6 +90,7 @@ function BottomTabs({ onMore }: { onMore: () => void }) {
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
+  useScrollMemory();
   const { user } = useSession();
   const { logout } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);

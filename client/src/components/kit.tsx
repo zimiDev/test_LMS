@@ -188,7 +188,7 @@ export function Kpi({ label, value, hint, href, tone }: { label: string; value: 
     </>
   );
   const cls = "flex min-w-0 flex-col gap-0.5 rounded-lg border bg-card px-4 py-3";
-  return href ? <Link href={href} className={cn(cls, "transition-colors hover:border-primary/40")}>{body}</Link> : <div className={cls}>{body}</div>;
+  return href ? <Link href={href} className={cn(cls, "outline-none transition-colors hover:border-primary/40 hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring")}>{body}</Link> : <div className={cls}>{body}</div>;
 }
 export function KpiRow({ children }: { children: ReactNode }) {
   return <section aria-label={tl("Ko'rsatkichlar")} className="grid grid-cols-2 gap-3 md:grid-cols-[repeat(auto-fit,minmax(170px,1fr))]">{children}</section>;

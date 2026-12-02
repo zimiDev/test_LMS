@@ -360,7 +360,7 @@ export interface FinanceSummary {
 export type ColumnType = "text" | "id" | "money" | "date" | "int" | "pct" | "datetime";
 export interface SheetColumn { key: string; label: string; type: ColumnType; width?: number; /** Screen only: the cell links to the record whose id is in `${link}Id` (e.g. studentId). */ link?: "student" | "group" }
 export type SheetRow = Record<string, string | number | null>;
-export interface ReportSheet { code: string; name: string; title: string; columns: SheetColumn[]; rows: SheetRow[]; /** Keys summed in the totals row. */ totalKeys: string[]; /** Shown under the title, e.g. "no source records". */ note?: string }
+export interface ReportSheet { code: string; name: string; title: string; columns: SheetColumn[]; rows: SheetRow[]; /** Keys summed in the totals row. */ totalKeys: string[]; /** Shown under the title, e.g. "no source records". */ note?: string; /** Number of rows when the sheet was sent without them (summary=1). */ rowCount?: number }
 export interface ReconciliationCheck { id: string; label: string; expected: Money; actual: Money; ok: boolean }
 /** live = built from current records, not prepared yet (version 0). */
 export type ReportStatus = "live" | "draft" | "approved" | "archived" | "superseded";

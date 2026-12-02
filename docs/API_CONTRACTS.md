@@ -93,6 +93,8 @@ The LMS frontend is complete and runs against an in-browser mock (`client/src/mo
 | Method | Path | Permission | Notes |
 | --- | --- | --- | --- |
 | GET | `/accounting/monthly?month=&branchId=` | `accounting.export` or `.approve` | `AccountingMonthly { report, prepared, versions }`: the approved/archived snapshot, else the open draft, else a live build (`status: "live"`, `version: 0`). Administrators always get their own branch |
+| GET | `/accounting/monthly?month=&branchId=&summary=1` | same | as above, but every sheet has `rows: []` and `rowCount` — the screen's fast first load |
+| GET | `/accounting/monthly/{code}?month=&branchId=` | same | one `ReportSheet` with rows (opened on demand). Rows with a student carry `studentId` (not an Excel column) |
 | GET | `/accounting/reports?month=` | same | `MonthlyReportSummary[]` newest first (admins: own branch) |
 | GET | `/accounting/reports/{id}` | same | `MonthlyReport` with `sheets[]` (each may carry a `note`), `checks[]`, `totals` |
 | POST | `/accounting/reports` | `accounting.approve` | `{ month, branchId? }` → creates v1 draft or refreshes the open draft; `409` if the month is approved |

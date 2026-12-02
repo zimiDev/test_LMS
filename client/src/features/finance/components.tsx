@@ -1,3 +1,4 @@
+import { Link } from "wouter";
 /**
  * Money building blocks shared by registration, the student card, payments,
  * debts and the student's own cabinet.
@@ -228,13 +229,16 @@ export function BillingDialog({ target, onClose }: { target: StudentAccount["enr
   );
 }
 
-export function Stat({ label, children, tone }: { label: string; children: ReactNode; tone?: "danger" | "success" }) {
-  return (
-    <div className="flex min-w-0 flex-col gap-0.5 rounded-lg border bg-card px-4 py-3">
+/** A summary tile. With href the whole tile is a link to the records behind the number. */
+export function Stat({ label, children, tone, href }: { label: string; children: ReactNode; tone?: "danger" | "success"; href?: string }) {
+  const cls = "flex min-w-0 flex-col gap-0.5 rounded-lg border bg-card px-4 py-3";
+  const body = (
+    <>
       <span className="text-[13px] text-muted-foreground">{label}</span>
       <span className={cn("num text-[22px] font-bold leading-7", tone === "danger" && "text-destructive", tone === "success" && "text-success")}>{children}</span>
-    </div>
+    </>
   );
+  return href ? <Link href={href} className={cn(cls, "outline-none transition-colors hover:border-primary/40 hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring")}>{body}</Link> : <div className={cls}>{body}</div>;
 }
 
 /** Only render children for roles that may see money. */

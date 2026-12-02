@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "wouter";
+import { Link, useLocation } from "wouter";
 import { Download, Plus } from "lucide-react";
 import type { LessonRow, StudentRow } from "@/api/contracts";
 import { api } from "@/api/endpoints";
@@ -23,6 +23,7 @@ export default function GroupDetailPage({ params }: { params: { id: string } }) 
   const { can, role } = useAuth();
   const id = params.id;
   const group = useApi(["groups", id], () => api.groups.get(id));
+  const [, navigate] = useLocation();
   const [tab, setTab] = useState("roster");
   const [transfer, setTransfer] = useState<RosterRow | null>(null);
   const [status, setStatus] = useState<{ id: string; status: "frozen" | "active" | "terminated"; label: string } | null>(null);
@@ -64,7 +65,7 @@ export default function GroupDetailPage({ params }: { params: { id: string } }) 
           <TabsTrigger value="roster">{tlx("O'quvchilar ({0})", g.roster.length)}</TabsTrigger><TabsTrigger value="schedule">{tl("Darslar")}</TabsTrigger>{attendance && <TabsTrigger value="journal">{tl("Davomat jurnali")}</TabsTrigger>}
           {can("groups.write") && <TabsTrigger value="settings">{tl("Sozlamalar")}</TabsTrigger>}
         </TabsList>
-        <TabsContent value="roster"><Panel><DataTable caption={tl("Guruh o'quvchilari")} columns={rosterColumns} rows={g.roster} rowKey={(s) => s.enrollmentId} empty={<EmptyState title={tl("Guruhda o'quvchi yo'q")} action={write ? <Button size="sm" onClick={() => setAdding(true)}>{tl("O'quvchi qo'shish")}</Button> : undefined} />} /></Panel></TabsContent>
+        <TabsContent value="roster"><Panel><DataTable caption={tl("Guruh o'quvchilari")} columns={rosterColumns} rows={g.roster} rowKey={(s) => s.enrollmentId} onRowClick={(s) => navigate(`/students/${s.id}`)} rowLabel={(s) => fmt.name(s)} empty={<EmptyState title={tl("Guruhda o'quvchi yo'q")} action={write ? <Button size="sm" onClick={() => setAdding(true)}>{tl("O'quvchi qo'shish")}</Button> : undefined} />} /></Panel></TabsContent>
         <TabsContent value="schedule">{tab === "schedule" && <Schedule groupId={g.id} />}</TabsContent>
         {attendance && <TabsContent value="journal">{tab === "journal" && <Journal groupId={g.id} groupName={g.name} />}</TabsContent>}
         {can("groups.write") && <TabsContent value="settings"><Settings group={g} /></TabsContent>}

@@ -69,7 +69,7 @@ export default function ReportsPage() {
   const { can, session } = useAuth();
   const network = can("reports.network");
   const sections = SECTIONS.filter((s) => s.needs.every((p) => can(p)));
-  const [state, setState] = useUrlState({ section: "", period: "month", from: "", to: "", branch: "", month: "" });
+  const [state, setState] = useUrlState({ section: "", period: "month", from: "", to: "", branch: "", month: "", detail: "" });
   const section = (sections.find((s) => s.key === state.section) ?? sections[0]).key;
   const { from, to } = periodOf(state.period as Preset, state.from, state.to);
   const { data: branches = [] } = useBranches();
@@ -94,13 +94,13 @@ export default function ReportsPage() {
     <Page>
       <PageHeader title={tl("Hisobotlar")} subtitle={monthly ? tl("Oylik buxgalteriya hisoboti") : `${fmt.date(from)} – ${fmt.date(to)} · ${scopeText}`}
         actions={!monthly && r.data && !r.data.missingSource && <Button variant="outline" onClick={() => exportRows(r.data!)} disabled={!r.data.rows.length}><Download />{tl("Excel")}</Button>} />
-      <nav aria-label={tl("Hisobot bo'limlari")} className="-mx-3 flex gap-1.5 overflow-x-auto px-3 pb-1 md:mx-0 md:flex-wrap md:px-0">
+      {!(monthly && state.detail) && <nav aria-label={tl("Hisobot bo'limlari")} className="-mx-3 flex gap-1.5 overflow-x-auto px-3 pb-1 md:mx-0 md:flex-wrap md:px-0">
         {sections.map((s) => (
-          <button key={s.key} type="button" aria-current={s.key === section ? "page" : undefined} onClick={() => setState({ section: s.key })}
+          <button key={s.key} type="button" aria-current={s.key === section ? "page" : undefined} onClick={() => setState({ section: s.key, detail: "" })}
             className={cn("h-9 shrink-0 rounded-md border px-3 text-[13px] font-semibold hover:bg-muted pointer-coarse:h-10", s.key === section && "border-primary bg-primary text-primary-foreground hover:bg-primary")}>{s.label}</button>
         ))}
-      </nav>
-      {monthly ? <AccountingSection month={state.month || lastMonth()} branch={state.branch} onChange={(p) => setState(p)} /> : <>
+      </nav>}
+      {monthly ? <AccountingSection month={state.month || lastMonth()} branch={state.branch} detail={state.detail} onChange={(p) => setState(p)} /> : <>
       <div role="search" className="flex flex-wrap items-end gap-2">
         <Segmented<Preset> label={tl("Davr")} value={state.period as Preset} onChange={(v) => setState({ period: v })}
           options={[{ value: "month", label: tl("Shu oy") }, { value: "last", label: tl("O'tgan oy") }, { value: "30", label: tl("30 kun") }, { value: "custom", label: tl("Tanlash") }]} />

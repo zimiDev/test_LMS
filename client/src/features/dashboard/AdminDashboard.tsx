@@ -46,7 +46,7 @@ function PayList({ rows, onPay, empty }: { rows: DebtRow[]; onPay: (id: string) 
       {rows.map((r) => (
         <li key={r.studentId} className="flex items-center gap-3 px-4 py-2.5">
           <span className="min-w-0 flex-1">
-            <Link href={`/students/${r.studentId}`} className="block truncate font-bold hover:text-primary hover:underline">{r.studentName}</Link>
+            <Link href={`/students/${r.studentId}?tab=money`} className="block truncate font-bold hover:text-primary hover:underline">{r.studentName}</Link>
             <span className="block truncate text-xs text-muted-foreground">{r.courses || r.groups} · <span className={r.overdueDays ? "font-semibold text-destructive" : ""}>{dueText(r.oldestDueDate, r.overdueDays)}</span>{r.partial && tl(" · qisman")}</span>
           </span>
           <Money value={r.overdue || r.debt || r.nextDueAmount} tone={r.overdue ? "debt" : undefined} className="text-[13px]" />

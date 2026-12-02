@@ -88,7 +88,7 @@ An obligation is one month's charge of one enrollment. It is recomputed on every
 4. Partial payments and advance payments are normal payments.
 5. **Form** (`PaymentDialog`): Student → Course → Amount → Method → Save. One *Summa* field plus one *Qarz summasini qo'yish* button (the open debt of the selected course, or of all courses); no presets. Empty, 0 and negative amounts are refused ("-1" is kept as -1 and rejected, never turned into 1). Methods: Naqd pul, Plastik karta (Uzcard/Humo), Click, Payme, Bank o'tkazmasi. Date (default today) and note are folded under *Qo'shimcha*. When spreading over several courses the preview shows each allocation. After saving: receipt and remaining balance; history and debts refresh; `?new=1` is removed, so a reload keeps the payment and does not reopen the form.
 6. **Allocation records.** The billing engine records every allocation `{ paymentId, obligationId, enrollmentId, month, amount }`; refunds take the newest money first. Each course keeps its own balance.
-7. Who accepts payments: director and the branch administrator. The manager sees payments, receipts, balances and debts read-only.
+7. Who accepts payments: **only the branch administrator** (v2.5). Director and manager see payments, receipts, balances and debts of every branch read-only; the director still refunds, voids and corrects.
 
 ## 4. Corrections (every one is a new record; nothing is deleted)
 
@@ -133,7 +133,8 @@ These are **not** resolved by Kingdom Education yet. Each is either a configurab
 
 ## 6. Monthly accounting report
 
-1. **Where.** Hisobotlar → *Oylik hisobot* (first section, `/reports?section=accounting`): month, branch (not for administrators), *Excel yuklab olish* first, then the status, the roll-forward and the checks. Until the director prepares a report the page shows the **live** figures (status `live`, "Tayyorlanmagan").
+1. **Where.** Hisobotlar → *Oylik hisobot* (first section, `/reports?section=accounting`): month, branch (not for administrators) and one primary action *Excel yuklab olish*; the month and scope as a heading; four totals — *Hisoblangan*, *Tushum* (received − refunds), *Xarajatlar* ("Manba yo'q"), *Oy yakunidagi qarz*. Each total opens the records behind it (`&detail=charges|payments|expenses|debts`, same month and branch; the list's sum equals the card). The director's prepare/approve bar shows only while the month is live or a draft. Roll-forward, checks and the six worksheets are folded. Until the director prepares a report the figures are **live** (`live`, "Tayyorlanmagan").
+   Loading: totals first (`summary=1`), a worksheet's rows when it is opened, the whole workbook only on export.
 2. **Generation.** On the 1st of each month at 00:05 (backend scheduler) a **draft** for the previous month is generated automatically; the mock simulates it. The director can prepare/refresh a draft for any month up to the current one, for all branches or one.
 3. **Workbook v2 — one per month and scope, 6 sheets:**
    - 01 Oylik xulosa — per branch: opening, charges, discounts, adjustments, received, refunds, expenses, closing, debt, advances.

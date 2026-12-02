@@ -42,7 +42,7 @@ export default function PaymentsPage() {
 
   const columns: Column<PaymentRow>[] = [
     { key: "d", header: tl("Sana"), cell: (p) => <span className="num whitespace-nowrap">{fmt.date(p.date)}</span>, sortValue: (p) => p.date + p.createdAt },
-    { key: "s", header: tl("O'quvchi"), cell: (p) => <span><Link href={`/students/${p.studentId}`} className="font-semibold hover:text-primary hover:underline">{p.studentName}</Link><span className="block text-xs text-muted-foreground">{p.studentCode}{multiBranch && ` · ${p.branchName}`}</span></span>, sortValue: (p) => p.studentName },
+    { key: "s", header: tl("O'quvchi"), cell: (p) => <span><Link href={`/students/${p.studentId}?tab=money`} className="font-semibold hover:text-primary hover:underline">{p.studentName}</Link><span className="block text-xs text-muted-foreground">{p.studentCode}{multiBranch && ` · ${p.branchName}`}</span></span>, sortValue: (p) => p.studentName },
     { key: "c", header: tl("Kurs"), cell: (p) => <span className="text-[13px]">{p.courseName}</span> },
     { key: "m", header: tl("Usul"), cell: (p) => <span className="text-[13px]">{p.methodName}</span> },
     { key: "a", header: tl("Summa"), align: "right", cell: (p) => <span className={p.status === "voided" ? "text-muted-foreground line-through" : ""}><Money value={p.kind === "refund" ? -p.amount : p.amount} tone={p.kind === "refund" ? "debt" : undefined} /></span>, sortValue: (p) => p.amount },

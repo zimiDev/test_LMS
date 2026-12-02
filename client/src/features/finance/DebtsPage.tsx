@@ -5,7 +5,7 @@
 import { useState } from "react";
 import { keepPreviousData } from "@tanstack/react-query";
 import { Download, Phone } from "lucide-react";
-import { Link } from "wouter";
+import { Link, useLocation } from "wouter";
 import type { DebtRow } from "@/api/contracts";
 import { api } from "@/api/endpoints";
 import { useApi } from "@/api/hooks";
@@ -22,6 +22,7 @@ type Filter = "overdue" | "today" | "due_soon" | "all";
 
 export default function DebtsPage() {
   const { can, session } = useAuth();
+  const [, navigate] = useLocation();
   const [s, set] = useUrlState({ q: "", filter: "overdue", days: "", sort: "days", branch: "", page: "1" });
   const q = useDebounced(s.q);
   const multiBranch = !session?.user.branchId;
@@ -62,7 +63,7 @@ export default function DebtsPage() {
         <FilterSelect label={tl("Tartib")} value={s.sort} onChange={(v) => set({ sort: v || "days" })} options={[{ value: "days", label: tl("Eng uzoq kechikkan") }, { value: "amount", label: tl("Eng katta qarz") }, { value: "name", label: tl("Ism bo'yicha") }]} />
       </Toolbar>
       <Panel>
-        <DataTable caption={tl("Qarzdorlar")} columns={columns} rows={list.data?.items} loading={list.isLoading} error={list.error} onRetry={() => list.refetch()} rowKey={(r) => r.studentId}
+        <DataTable caption={tl("Qarzdorlar")} columns={columns} rows={list.data?.items} loading={list.isLoading} error={list.error} onRetry={() => list.refetch()} rowKey={(r) => r.studentId} onRowClick={(r) => navigate(`/students/${r.studentId}?tab=money`)} rowLabel={(r) => r.studentName}
           server={list.data ? { total: list.data.total, page: list.data.page, pageSize: list.data.pageSize, onPage: (p) => set({ page: String(p) }) } : undefined} />
       </Panel>
       {can("payments.write") && <PaymentDialog open={!!paying} studentId={paying} onClose={() => setPaying(null)} />}
