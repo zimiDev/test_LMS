@@ -9,8 +9,9 @@
 import type { ColumnType, MonthlyReport, ReportSheet } from "@/api/contracts";
 import { uzDate, uzMonth } from "./format";
 
+import { tl, tmap } from "@/lib/i18n";
 const PURPLE = "FF641C6C", GOLD_SOFT = "FFFBF1DC", GREY = "FFF3F3F6", OK = "FF1C7A50", BAD = "FFB3261E";
-const STATUS = { draft: "Qoralama", approved: "Tasdiqlangan", archived: "Arxivda", superseded: "Eskirgan versiya" };
+const STATUS = tmap({ draft: "Qoralama", approved: "Tasdiqlangan", archived: "Arxivda", superseded: "Eskirgan versiya" }, ["draft","approved","archived","superseded"]);
 const FORMAT: Partial<Record<ColumnType, string>> = { money: "#,##0", int: "0", pct: '0.0"%"', date: "dd.mm.yyyy", datetime: "dd.mm.yyyy hh:mm" };
 const WIDTH: Record<ColumnType, number> = { text: 18, id: 14, money: 16, int: 11, pct: 11, date: 13, datetime: 17 };
 
@@ -20,10 +21,10 @@ const colLetter = (n: number) => { let s = ""; for (let x = n; x > 0; x = Math.f
 export async function buildAccountingWorkbook(r: MonthlyReport, scopeLabel: string) {
   const { default: ExcelJS } = await import("exceljs");
   const wb = new ExcelJS.Workbook();
-  wb.creator = "Kingdom Education LMS";
+  wb.creator = tl("Kingdom Education LMS");
   wb.created = new Date(r.generatedAt);
-  wb.title = `Oylik buxgalteriya hisoboti — ${uzMonth(r.month)}`;
-  const meta = `Davr: ${uzMonth(r.month)} · ${scopeLabel} · Versiya ${r.version} · ${STATUS[r.status]} · Yaratildi ${uzDate.dateTime(r.generatedAt)} (${r.generatedByName})${r.approvedAt ? ` · Tasdiqladi ${r.approvedByName}, ${uzDate.dateTime(r.approvedAt)}` : ""}${r.correctionReason ? ` · Tuzatish sababi: ${r.correctionReason}` : ""}`;
+  wb.title = tl("Oylik buxgalteriya hisoboti — {0}", uzMonth(r.month));
+  const meta = tl("Davr: {0} · {1} · Versiya {2} · {3} · Yaratildi {4} ({5}){6}{7}", uzMonth(r.month), scopeLabel, r.version, STATUS[r.status], uzDate.dateTime(r.generatedAt), r.generatedByName, r.approvedAt ? tl(" · Tasdiqladi {0}, {1}", r.approvedByName, uzDate.dateTime(r.approvedAt)) : "", r.correctionReason ? tl(" · Tuzatish sababi: {0}", r.correctionReason) : "");
 
   r.sheets.forEach((sheet: ReportSheet) => {
     const ws = wb.addWorksheet(sheet.name.slice(0, 31), { views: [{ state: "frozen", ySplit: 4 }], properties: { tabColor: { argb: PURPLE } }, pageSetup: { orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
@@ -55,7 +56,7 @@ export async function buildAccountingWorkbook(r: MonthlyReport, scopeLabel: stri
 
     const first = 5, last = 4 + sheet.rows.length;
     const total = ws.getRow(last + 1);
-    total.getCell(1).value = `JAMI (${sheet.rows.length} qator)`;
+    total.getCell(1).value = tl("JAMI ({0} qator)", sheet.rows.length);
     sheet.columns.forEach((c, ci) => {
       if (!sheet.totalKeys.includes(c.key)) return;
       const L = colLetter(ci + 1);
@@ -69,7 +70,7 @@ export async function buildAccountingWorkbook(r: MonthlyReport, scopeLabel: stri
 
     if (sheet.code === "01") {
       let at = last + 4;
-      ws.getCell(`A${at}`).value = "Tekshiruvlar (reconciliation)";
+      ws.getCell(`A${at}`).value = tl("Tekshiruvlar (reconciliation)");
       ws.getCell(`A${at}`).font = { bold: true, size: 12, color: { argb: PURPLE } };
       at += 1;
       ["Tekshiruv", "Kutilgan", "Haqiqiy", "Natija"].forEach((h, i) => { const c = ws.getRow(at).getCell(i === 0 ? 1 : i + 4); c.value = h; c.font = { bold: true }; });
@@ -80,7 +81,7 @@ export async function buildAccountingWorkbook(r: MonthlyReport, scopeLabel: stri
         ws.mergeCells(at + 1 + i, 1, at + 1 + i, 4);
         row.getCell(5).value = c.expected; row.getCell(5).numFmt = "#,##0";
         row.getCell(6).value = c.actual; row.getCell(6).numFmt = "#,##0";
-        row.getCell(7).value = c.ok ? "OK" : `FARQ: ${c.actual - c.expected}`;
+        row.getCell(7).value = c.ok ? "OK" : tl("FARQ: {0}", c.actual - c.expected);
         row.getCell(7).font = { bold: true, color: { argb: c.ok ? OK : BAD } };
       });
     }

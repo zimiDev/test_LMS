@@ -5,7 +5,7 @@ info:
   description: |
     Contract between the LMS frontend and the centralized FastAPI backend.
     Source of truth for shapes: client/src/api/contracts.ts. Rules: docs/BUSINESS_RULES.md, docs/ROLE_PERMISSIONS.md.
-    Money is integer so'm. Errors are `{ message }` in Uzbek. Callers without `finance.read` never receive
+    Money is integer so'm. Errors are `{ message }` in the request language: Accept-Language uz (default) or ru — server texts (messages, report and sheet labels) follow it; codes and stored data do not. Callers without `finance.read` never receive
     the keys monthlyFee, priceHistory, billing, account, finance.
 servers:
   - url: "{base}/api/v1"
@@ -139,8 +139,22 @@ paths:
     post: { tags: [schedule], responses: { "200": { description: Lesson }, "409": { $ref: "#/components/responses/Error" }, "422": { $ref: "#/components/responses/Error" } } }
   /lessons/check:
     post: { tags: [schedule], responses: { "200": { description: "Conflict[]" } } }
+  /lessons/series:
+    post:
+      tags: [schedule]
+      description: "lessons.write. Weekly recurring lessons { groupId, weekdays[1..7], start, end, teacherId, roomId, ignoreConflicts? } with no dates: one series (seriesId) per weekday from its next occurrence, 12 weeks, skipping holidays and closed days. 409 carries details: Conflict[]."
+      responses: { "200": { description: "{ seriesIds: string[], lessonsCreated: number }" }, "409": { $ref: "#/components/responses/Error" }, "422": { $ref: "#/components/responses/Error" } }
+  /lessons/plan:
+    post:
+      tags: [schedule]
+      description: "Dry run of a create or edit: { groupId?, lessonId?, scope?, date? | weekdays?, start, end, roomId?, teacherId? } → PlanCheck { conflicts: Conflict[], lessons, freeRooms[{id,name,capacity}], freeTeachers[{id,name}] }."
+      responses: { "200": { description: PlanCheck } }
   /lessons/{id}:
-    patch: { tags: [schedule], parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: Lesson } } }
+    patch:
+      tags: [schedule]
+      description: "{ date?, start?, end?, roomId?, teacherId?, scope?: one|following, ignoreConflicts? }. following = this lesson and the later lessons of the same seriesId without attendance (they get a new seriesId); earlier lessons and lessons with attendance are never changed. Returns Lesson & { changed }."
+      parameters: [{ $ref: "#/components/parameters/id" }]
+      responses: { "200": { description: "Lesson & { changed: number }" }, "409": { $ref: "#/components/responses/Error" }, "422": { $ref: "#/components/responses/Error" } }
   /lessons/{id}/cancel:
     post: { tags: [schedule], parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: Lesson } } }
   /lessons/{id}/restore:

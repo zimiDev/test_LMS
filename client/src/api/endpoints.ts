@@ -5,7 +5,7 @@
 import type { Permission, Role } from "@/app/permissions";
 import { http, type Query } from "./client";
 import type {
-  Adjustment, AdminDashboard, AdminReport, Application, AttendanceRecord, AuditEntry, BalanceSummary, BillingMode, BillingSettings, Branch, BranchReport, Conflict, Course, CourseRow,
+  EditScope, PlanCheck, Adjustment, AdminDashboard, AdminReport, Application, AttendanceRecord, AuditEntry, BalanceSummary, BillingMode, BillingSettings, Branch, BranchReport, Conflict, Course, CourseRow,
   DebtRow, Discount, Enrollment, EnrollmentRow, EnrollmentStatus, FinanceSummary, Group, GroupRow, Holiday, Lesson, LessonRow, LessonSheet, Material, Money, MonthlyReport,
   MonthlyReportSummary, MyAccount, NetworkReport, ReportSectionKey, SectionReport, Paged, Payment, PaymentMethod, PaymentRow, Room, RolePermissions, SearchHit, Session, Student, StudentAccount, StudentProgress,
   StudentRow, SystemSettings, Teacher, TeacherReport, TeacherRow, User,
@@ -24,6 +24,8 @@ export type RegisterInput = StudentInput & {
 export type RegisterResult = { student: Student; enrollments: Enrollment[]; payment: Payment | null; account: BalanceSummary; login: { username: string; temporaryPassword: string } };
 export type GroupInput = Omit<Group, "id" | "status" | "endDate" | "branchId"> & { branchId?: string };
 /** Weekly pattern of a group: weekdays, time and room. The group's own teacher teaches. */
+export type SeriesInput = { groupId: string; weekdays: number[]; start: string; end: string; teacherId: string; roomId: string; ignoreConflicts?: boolean };
+export type PlanInput = { groupId?: string; teacherId?: string; roomId?: string; start: string; end: string; date?: string; weekdays?: number[]; lessonId?: string; scope?: EditScope };
 export type ScheduleInput = { days: number[]; startTime: string; endTime: string; roomId: string; ignoreConflicts?: boolean };
 export type LessonInput = Pick<Lesson, "groupId" | "date" | "start" | "end" | "roomId" | "teacherId" | "topic">;
 export type PaymentsPage = Paged<PaymentRow> & { sum: Money; count: number };
@@ -99,7 +101,11 @@ export const api = {
   lessons: {
     list: (query?: Query) => http.get<LessonRow[]>("/lessons", query),
     create: (input: LessonInput) => http.post<Lesson>("/lessons", input),
-    update: (id: string, input: Partial<Pick<Lesson, "date" | "start" | "end" | "roomId" | "teacherId" | "topic" | "homework">> & { ignoreConflicts?: boolean }) => http.patch<Lesson>(`/lessons/${id}`, input),
+    update: (id: string, input: Partial<Pick<Lesson, "date" | "start" | "end" | "roomId" | "teacherId" | "topic" | "homework">> & { ignoreConflicts?: boolean; scope?: EditScope }) => http.patch<Lesson & { changed: number }>(`/lessons/${id}`, input),
+    /** Weekly recurring lessons: one series per weekday, from the next occurrence, 12 weeks. */
+    createSeries: (input: SeriesInput) => http.post<{ seriesIds: string[]; lessonsCreated: number }>("/lessons/series", input),
+    /** Checks a planned one-time lesson, weekly series, or edit (with scope) and returns conflicts plus free rooms and teachers. */
+    plan: (input: PlanInput) => http.post<PlanCheck>("/lessons/plan", input),
     cancel: (id: string, reason: string) => http.post<Lesson>(`/lessons/${id}/cancel`, { reason }),
     restore: (id: string) => http.post<Lesson>(`/lessons/${id}/restore`),
     check: (input: Partial<LessonInput> & { lessonId?: string }) => http.post<Conflict[]>("/lessons/check", input),

@@ -151,6 +151,9 @@ These are **not** resolved by Kingdom Education yet. Each is either a configurab
 2. Adding a holiday cancels that day's scheduled lessons (reason `Bayram: <name>`); removing it restores those lessons when no conflict exists. New groups skip holidays and closed days.
 3. Teacher, room (except online rooms) and group double-booking is a conflict (409) unless explicitly forced from the timetable. The form names the colliding lesson (date, time, group).
 4. **Recurring weekly schedule** (`PUT /groups/{id}/schedule`): group, weekdays, start, end, room; the group's own teacher. No dates: it applies from tomorrow — future lessons of the group without attendance are removed and 12 weeks are regenerated. A single date is chosen only for a one-off lesson.
+5. **Timetable lessons** come in two kinds. *Har hafta* (weekly recurring: weekday, start, end, group, teacher, room; no date) creates a series (`seriesId`) from the next occurrence for 12 weeks. *Bir martalik* (one-time) requires a calendar date and has no series.
+6. **Editing or moving a weekly lesson** asks *Faqat shu dars* (only this one) or *Shu va keyingi haftalar* (this and the later lessons of the series). Earlier lessons and any lesson that already has attendance are never changed; the changed part becomes its own series.
+7. Before saving, the form shows what is booked (room, teacher or group, with date and the other lesson) and offers free rooms or teachers for that time; saving with a conflict is only possible through the explicit *Baribir ko'chirish* override when moving.
 
 ## 8. Attendance and grades
 

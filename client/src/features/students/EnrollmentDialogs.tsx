@@ -12,6 +12,7 @@ import { DiscountEditor, discountInvalid } from "@/features/finance/components";
 import { useBillingSettings, useCourses, useGroups } from "@/features/shared/refs";
 import { cn } from "@/lib/utils";
 
+import { tl, tmap } from "@/lib/i18n";
 export function groupLabel(g: GroupRow) {
   return `${g.days.map((d) => WEEKDAYS[d - 1]).join(", ")} ${g.startTime} · ${g.teacherName}`;
 }
@@ -24,13 +25,13 @@ export function GroupPicker({ groups, selected, onToggle, multi, search = true }
   const [q, setQ] = useState("");
   const term = q.trim().toLowerCase();
   const rows = term ? groups.filter((g) => `${g.name} ${g.teacherName} ${g.roomName} ${g.courseName} ${g.startTime}`.toLowerCase().includes(term)) : groups;
-  if (!groups.length) return <p className="rounded-md border border-dashed px-3 py-4 text-center text-[13px] text-muted-foreground">Bu kurs uchun faol guruh yo'q.</p>;
+  if (!groups.length) return <p className="rounded-md border border-dashed px-3 py-4 text-center text-[13px] text-muted-foreground">{tl("Bu kurs uchun faol guruh yo'q.")}</p>;
   return (
     <div className="flex flex-col gap-2">
-      {search && groups.length > 4 && <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Guruh, ustoz, xona yoki vaqt bo'yicha qidirish" aria-label="Guruhni qidirish" className="h-9" />}
-      <div className="max-h-[260px] overflow-y-auto rounded-md border" role={multi ? "group" : "radiogroup"} aria-label="Guruhni tanlang">
+      {search && groups.length > 4 && <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={tl("Guruh, ustoz, xona yoki vaqt bo'yicha qidirish")} aria-label={tl("Guruhni qidirish")} className="h-9" />}
+      <div className="max-h-[260px] overflow-y-auto rounded-md border" role={multi ? "group" : "radiogroup"} aria-label={tl("Guruhni tanlang")}>
         <table className="w-full border-collapse text-[13px]">
-          <thead className="sticky top-0 z-10 bg-muted text-left text-xs text-muted-foreground"><tr><th className="w-8 px-2 py-1.5" /><th className="px-2 py-1.5 font-semibold">Guruh</th><th className="px-2 py-1.5 font-semibold">Ustoz</th><th className="px-2 py-1.5 font-semibold">Kunlar · vaqt</th><th className="hidden px-2 py-1.5 font-semibold sm:table-cell">Xona</th><th className="px-2 py-1.5 text-right font-semibold">Joy</th></tr></thead>
+          <thead className="sticky top-0 z-10 bg-muted text-left text-xs text-muted-foreground"><tr><th className="w-8 px-2 py-1.5" /><th className="px-2 py-1.5 font-semibold">{tl("Guruh")}</th><th className="px-2 py-1.5 font-semibold">{tl("Ustoz")}</th><th className="px-2 py-1.5 font-semibold">{tl("Kunlar · vaqt")}</th><th className="hidden px-2 py-1.5 font-semibold sm:table-cell">{tl("Xona")}</th><th className="px-2 py-1.5 text-right font-semibold">{tl("Joy")}</th></tr></thead>
           <tbody>
             {rows.map((g) => {
               const free = g.capacity - g.enrolled; const on = selected.includes(g.id); const full = free <= 0 && !on;
@@ -41,11 +42,11 @@ export function GroupPicker({ groups, selected, onToggle, multi, search = true }
                   <td className="px-2 py-2">{g.teacherName}</td>
                   <td className="num px-2 py-2 whitespace-nowrap">{g.days.map((d) => WEEKDAYS[d - 1]).join(", ")} · {g.startTime}</td>
                   <td className="hidden px-2 py-2 sm:table-cell">{g.roomName}</td>
-                  <td className={cn("num px-2 py-2 text-right font-semibold", free <= 0 ? "text-muted-foreground" : free <= 2 ? "text-warning" : "text-success")}>{free <= 0 ? "To'la" : `${free} ta`}</td>
+                  <td className={cn("num px-2 py-2 text-right font-semibold", free <= 0 ? "text-muted-foreground" : free <= 2 ? "text-warning" : "text-success")}>{free <= 0 ? tl("To'la") : tl("{0} ta", free)}</td>
                 </tr>
               );
             })}
-            {rows.length === 0 && <tr><td colSpan={6} className="px-3 py-4 text-center text-muted-foreground">Topilmadi</td></tr>}
+            {rows.length === 0 && <tr><td colSpan={6} className="px-3 py-4 text-center text-muted-foreground">{tl("Topilmadi")}</td></tr>}
           </tbody>
         </table>
       </div>
@@ -77,25 +78,25 @@ export function BillingFields({ draft, onChange, title, subtitle, tried, onRemov
   const first = money ? firstDue(draft, rules) : null;
   return (
     <div className="flex flex-col gap-2 rounded-md border bg-card p-3">
-      {(title || onRemove) && <div className="flex items-start justify-between gap-2"><span><b className="text-sm">{title}</b>{subtitle && <span className="block text-xs text-muted-foreground">{subtitle}</span>}</span>{onRemove && <Button type="button" size="sm" variant="ghost" onClick={onRemove}>Olib tashlash</Button>}</div>}
+      {(title || onRemove) && <div className="flex items-start justify-between gap-2"><span><b className="text-sm">{title}</b>{subtitle && <span className="block text-xs text-muted-foreground">{subtitle}</span>}</span>{onRemove && <Button type="button" size="sm" variant="ghost" onClick={onRemove}>{tl("Olib tashlash")}</Button>}</div>}
       <div className={cn("grid gap-3", money ? "sm:grid-cols-3" : "sm:grid-cols-2")}>
-        <Field label="O'qishni boshlash sanasi" required error={tried && !draft.startDate ? "Sanani tanlang" : null}><Input type="date" value={draft.startDate} onChange={(e) => set({ startDate: e.target.value })} /></Field>
-        {money && <Field label="Oylik to'lov" required error={tried && draft.monthlyFee === null ? "Summani kiriting" : null}><MoneyInput value={draft.monthlyFee} onChange={(v) => set({ monthlyFee: v })} /></Field>}
+        <Field label={tl("O'qishni boshlash sanasi")} required error={tried && !draft.startDate ? tl("Sanani tanlang") : null}><Input type="date" value={draft.startDate} onChange={(e) => set({ startDate: e.target.value })} /></Field>
+        {money && <Field label={tl("Oylik to'lov")} required error={tried && draft.monthlyFee === null ? tl("Summani kiriting") : null}><MoneyInput value={draft.monthlyFee} onChange={(v) => set({ monthlyFee: v })} /></Field>}
         {money && (
-          <div className="flex flex-col gap-1.5"><span className="text-[13px] font-semibold">Birinchi to'lov muddati</span>
-            <span className="flex min-h-9 flex-col justify-center rounded-md bg-muted px-3 py-1 text-[13px]">{first ? <><b className="num">{fmt.date(first.dueDate)} · {fmt.money(first.amount)}</b>{first.deadline !== first.dueDate && <span className="text-xs text-muted-foreground">kechiktirmay {fmt.date(first.deadline)} gacha</span>}</> : "—"}</span>
+          <div className="flex flex-col gap-1.5"><span className="text-[13px] font-semibold">{tl("Birinchi to'lov muddati")}</span>
+            <span className="flex min-h-9 flex-col justify-center rounded-md bg-muted px-3 py-1 text-[13px]">{first ? <><b className="num">{fmt.date(first.dueDate)} · {fmt.money(first.amount)}</b>{first.deadline !== first.dueDate && <span className="text-xs text-muted-foreground">{tl("kechiktirmay {0} gacha", fmt.date(first.deadline))}</span>}</> : "—"}</span>
           </div>
         )}
       </div>
       {money && (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
-          {!discountOpen ? <button type="button" className="font-semibold text-primary hover:underline" onClick={() => setDiscountOpen(true)}>+ Chegirma qo'shish</button> : <span className="font-semibold">Chegirma</span>}
-          <span className="text-muted-foreground">To'lov tartibi: </span>
-          <Segmented<BillingMode> label="To'lov tartibi" value={draft.mode} onChange={(mode) => set({ mode })} options={[{ value: "enrollment", label: "Yozilgan kun" }, { value: "calendar", label: "Kalendar oy" }]} />
-          {rules && draft.startDate && <span className="basis-full text-xs text-muted-foreground">{scheduleText(draft.mode, draft.startDate, rules)}{first?.prorated && " · birinchi oy qolgan kunlar uchun hisoblandi"}</span>}
+          {!discountOpen ? <button type="button" className="font-semibold text-primary hover:underline" onClick={() => setDiscountOpen(true)}>{tl("+ Chegirma qo'shish")}</button> : <span className="font-semibold">{tl("Chegirma")}</span>}
+          <span className="text-muted-foreground">{tl("To'lov tartibi:")}{" "}</span>
+          <Segmented<BillingMode> label={tl("To'lov tartibi")} value={draft.mode} onChange={(mode) => set({ mode })} options={[{ value: "enrollment", label: tl("Yozilgan kun") }, { value: "calendar", label: tl("Kalendar oy") }]} />
+          {rules && draft.startDate && <span className="basis-full text-xs text-muted-foreground">{scheduleText(draft.mode, draft.startDate, rules)}{first?.prorated && tl(" · birinchi oy qolgan kunlar uchun hisoblandi")}</span>}
         </div>
       )}
-      {money && discountOpen && <DiscountEditor value={draft.discount} onChange={(d) => set({ discount: d })} fee={draft.monthlyFee ?? 0} error={tried && draft.discount.kind !== "none" && !draft.discount.reason.trim() ? "Sababini yozing" : null} />}
+      {money && discountOpen && <DiscountEditor value={draft.discount} onChange={(d) => set({ discount: d })} fee={draft.monthlyFee ?? 0} error={tried && draft.discount.kind !== "none" && !draft.discount.reason.trim() ? tl("Sababini yozing") : null} />}
     </div>
   );
 }
@@ -108,11 +109,11 @@ export function EnrollDialog({ open, onClose, studentId, exclude }: { open: bool
   const [draft, setDraft] = useState<BillingDraft | null>(null);
   const [tried, setTried] = useState(false);
   useEffect(() => { if (open) { setDraft(null); setTried(false); } }, [open]);
-  const m = useApiMutation((d: BillingDraft) => api.enrollments.create(studentId, toInput(d, money)), { invalidate: ["students", "enrollments", "groups", ...MONEY], success: "Kursga yozildi", onSuccess: onClose });
+  const m = useApiMutation((d: BillingDraft) => api.enrollments.create(studentId, toInput(d, money)), { invalidate: ["students", "enrollments", "groups", ...MONEY], success: tl("Kursga yozildi"), onSuccess: onClose });
   const pickGroup = (id: string) => { const g = groups.find((x) => x.id === id)!; setDraft(draftFor(g, courses.find((c) => c.id === g.courseId)?.monthlyFee, rules?.defaultMode ?? "enrollment")); };
   return (
-    <Modal open={open} onClose={onClose} title="Yangi kursga yozish" description="O'quvchi bir vaqtda bir nechta kursda o'qishi mumkin. Har bir kursning o'z boshlanish sanasi va to'lovi bor."
-      footer={<><Button variant="outline" onClick={onClose}>Bekor qilish</Button><Button disabled={!draft || m.isPending} onClick={() => { setTried(true); if (draft && !draftInvalid(draft, money)) m.mutate(draft); }}>{m.isPending && <Spinner />}Yozish</Button></>}>
+    <Modal open={open} onClose={onClose} title={tl("Yangi kursga yozish")} description={tl("O'quvchi bir vaqtda bir nechta kursda o'qishi mumkin. Har bir kursning o'z boshlanish sanasi va to'lovi bor.")}
+      footer={<><Button variant="outline" onClick={onClose}>{tl("Bekor qilish")}</Button><Button disabled={!draft || m.isPending} onClick={() => { setTried(true); if (draft && !draftInvalid(draft, money)) m.mutate(draft); }}>{m.isPending && <Spinner />}{tl("Yozish")}</Button></>}>
       <div className="max-h-[36vh] overflow-y-auto"><GroupPicker groups={groups.filter((g) => !exclude.includes(g.id))} selected={draft ? [draft.groupId] : []} onToggle={pickGroup} /></div>
       {draft && <BillingFields draft={draft} onChange={setDraft} tried={tried} />}
     </Modal>
@@ -133,27 +134,27 @@ export function TransferDialog({ open, onClose, enrollment }: { open: boolean; o
   const otherCourse = !!target && !!enrollment && target.courseId !== enrollment.courseId;
   useEffect(() => { if (target) setFee(courses.find((c) => c.id === target.courseId)?.monthlyFee ?? null); }, [target?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const m = useApiMutation(() => api.enrollments.transfer(enrollment!.id, { groupId: groupId!, date, ...(otherCourse && money && fee !== null ? { monthlyFee: fee } : {}) }),
-    { invalidate: ["students", "enrollments", "groups", ...MONEY], success: otherCourse ? "Boshqa kursga ko'chirildi" : "O'quvchi ko'chirildi", onSuccess: onClose });
+    { invalidate: ["students", "enrollments", "groups", ...MONEY], success: otherCourse ? tl("Boshqa kursga ko'chirildi") : tl("O'quvchi ko'chirildi"), onSuccess: onClose });
   const options = groups.filter((g) => enrollment && g.id !== enrollment.groupId && (scope === "same" ? g.courseId === enrollment.courseId : g.courseId !== enrollment.courseId));
   return (
-    <Modal open={open && !!enrollment} onClose={onClose} title={`${enrollment?.studentName ?? ""}ni boshqa guruhga ko'chirish`}
-      description={scope === "same" ? "Shu kursning boshqa guruhi. To'lov sharti, davomat va baholar o'zgarmaydi." : "Boshqa kurs: eski yozilish ko'chirish sanasidan bir kun oldin tugaydi, yangi kurs o'z narxi bilan boshlanadi. Qarz yoki avans saqlanadi."}
-      footer={<><Button variant="outline" onClick={onClose}>Bekor qilish</Button><Button disabled={!groupId || m.isPending} onClick={() => m.mutate(undefined)}>{m.isPending && <Spinner />}Ko'chirish</Button></>}>
-      <Segmented<"same" | "other"> label="Qayerga" value={scope} onChange={(v) => { setScope(v); setGroupId(null); }} options={[{ value: "same", label: "Shu kurs ichida" }, { value: "other", label: "Boshqa kursga" }]} />
+    <Modal open={open && !!enrollment} onClose={onClose} title={tl("{0}ni boshqa guruhga ko'chirish", enrollment?.studentName ?? "")}
+      description={scope === "same" ? tl("Shu kursning boshqa guruhi. To'lov sharti, davomat va baholar o'zgarmaydi.") : tl("Boshqa kurs: eski yozilish ko'chirish sanasidan bir kun oldin tugaydi, yangi kurs o'z narxi bilan boshlanadi. Qarz yoki avans saqlanadi.")}
+      footer={<><Button variant="outline" onClick={onClose}>{tl("Bekor qilish")}</Button><Button disabled={!groupId || m.isPending} onClick={() => m.mutate(undefined)}>{m.isPending && <Spinner />}{tl("Ko'chirish")}</Button></>}>
+      <Segmented<"same" | "other"> label={tl("Qayerga")} value={scope} onChange={(v) => { setScope(v); setGroupId(null); }} options={[{ value: "same", label: tl("Shu kurs ichida") }, { value: "other", label: tl("Boshqa kursga") }]} />
       <div className="max-h-[36vh] overflow-y-auto"><GroupPicker groups={options} selected={groupId ? [groupId] : []} onToggle={setGroupId} /></div>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Qaysi sanadan"><Input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
-        {otherCourse && money && <Field label="Yangi kurs oylik to'lovi"><MoneyInput value={fee} onChange={setFee} /></Field>}
+        <Field label={tl("Qaysi sanadan")}><Input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
+        {otherCourse && money && <Field label={tl("Yangi kurs oylik to'lovi")}><MoneyInput value={fee} onChange={setFee} /></Field>}
       </div>
     </Modal>
   );
 }
 
-const STATUS_COPY: Record<"frozen" | "active" | "terminated", { title: string; label: string; reason?: string; destructive?: boolean; success: string; note: string }> = {
+const STATUS_COPY: Record<"frozen" | "active" | "terminated", { title: string; label: string; reason?: string; destructive?: boolean; success: string; note: string }> = tmap({
   frozen: { title: "Yozilishni muzlatish", label: "Muzlatish", reason: "Sabab (masalan, kasallik, safar)", success: "Muzlatildi", note: "Muzlatilgan davrda boshlanadigan oylar uchun to'lov sozlamaga ko'ra hisoblanmaydi." },
   active: { title: "O'qishni davom ettirish", label: "Davom ettirish", success: "O'qish davom ettirildi", note: "Keyingi oydan to'lov yana hisoblanadi." },
   terminated: { title: "Yozilishni to'xtatish", label: "To'xtatish", reason: "Sabab", destructive: true, success: "Yozilish to'xtatildi", note: "Bugundan keyin boshlanadigan oylar uchun to'lov hisoblanmaydi. Mavjud qarz saqlanadi." },
-};
+}, ["title","label","reason","success","note"]);
 export function StatusDialog({ target, onClose }: { target: { id: string; status: Exclude<EnrollmentStatus, "completed">; label: string } | null; onClose: () => void }) {
   const { can } = useAuth();
   const m = useApiMutation((v: { reason: string }) => api.enrollments.setStatus(target!.id, target!.status, v.reason), { invalidate: ["students", "enrollments", "groups", ...MONEY], success: () => STATUS_COPY[target!.status].success, onSuccess: onClose });

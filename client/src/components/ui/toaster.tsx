@@ -1,3 +1,4 @@
+import { tl } from "@/lib/i18n";
 import { useToast } from "@/hooks/use-toast"
 import {
   Toast,
@@ -12,7 +13,7 @@ export function Toaster() {
   const { toasts } = useToast()
 
   return (
-    <ToastProvider>
+    <ToastProvider label={tl("Bildirishnoma")}>
       {toasts.map(function ({ id, title, description, action, ...props }) {
         return (
           <Toast key={id} {...props}>
@@ -27,7 +28,7 @@ export function Toaster() {
           </Toast>
         )
       })}
-      <ToastViewport />
+      <ToastViewport label={tl("Bildirishnomalar ({hotkey})")} />
     </ToastProvider>
   )
 }

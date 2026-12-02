@@ -18,6 +18,7 @@ import { usePaymentMethods } from "@/features/shared/refs";
 import { cn } from "@/lib/utils";
 import { MethodPicker, Receipt, StudentPicker, discountValue, dueText, printReceipt } from "./components";
 
+import { tl, tlx } from "@/lib/i18n";
 /** enrollmentId: "" = not chosen yet, AUTO = spread over all courses (oldest debt first), otherwise one course. */
 type Form = { amount: number | null; methodId: string; date: string; enrollmentId: string; note: string };
 const AUTO = "auto";
@@ -44,7 +45,7 @@ export function PaymentDialog({ open, onClose, studentId: fixedStudent, kind = "
   const requestId = useRef(newRequestId());
   const amountRef = useRef<HTMLDivElement>(null);
   const { data: methods = [] } = usePaymentMethods(open);
-  const m = useApiMutation((input: PaymentInput) => api.finance.pay(input), { invalidate: MONEY, success: (r) => `${refund ? "Qaytarildi" : "Qabul qilindi"}: ${fmt.money(r.payment.amount)} · ${r.payment.receiptNo}` });
+  const m = useApiMutation((input: PaymentInput) => api.finance.pay(input), { invalidate: MONEY, success: (r) => `${refund ? tl("Qaytarildi") : tl("Qabul qilindi")}: ${fmt.money(r.payment.amount)} · ${r.payment.receiptNo}` });
   const reset = (sid: string | null) => { setStudentId(sid); setF({ ...blank(), enrollmentId: presetCourse ?? "" }); setTried(false); setMore(refund); requestId.current = newRequestId(); m.reset(); };
   useEffect(() => { if (open) reset(fixedStudent ?? null); }, [open, fixedStudent]); // eslint-disable-line react-hooks/exhaustive-deps
   const account = useApi(["accounts", studentId], () => api.students.account(studentId!), { enabled: open && !!studentId });
@@ -71,17 +72,17 @@ export function PaymentDialog({ open, onClose, studentId: fixedStudent, kind = "
     return { debt: started.reduce((t, o) => t + o.balance, 0), monthly, deadline: next?.dueDate ?? null, overdueDays: Math.max(0, ...late.map((o) => o.overdueDays)), nextAmount: next?.balance ?? 0 };
   }, [a, course, active, today]);
 
-  const quick = !a || !facts ? [] : refund ? (a.refundable ? [{ id: "all", label: "Butun avans", value: a.refundable }] : []) : [
-    ...(facts.debt > 0 ? [{ id: "debt", label: "Qarzni to'liq yopish", value: facts.debt }] : []),
-    ...(facts.monthly > 0 ? [{ id: "month", label: "Bir oylik to'lov", value: facts.monthly }] : []),
-    ...(facts.debt === 0 && facts.nextAmount > 0 && facts.nextAmount !== facts.monthly ? [{ id: "next", label: "Keyingi to'lov", value: facts.nextAmount }] : []),
+  const quick = !a || !facts ? [] : refund ? (a.refundable ? [{ id: "all", label: tl("Butun avans"), value: a.refundable }] : []) : [
+    ...(facts.debt > 0 ? [{ id: "debt", label: tl("Qarzni to'liq yopish"), value: facts.debt }] : []),
+    ...(facts.monthly > 0 ? [{ id: "month", label: tl("Bir oylik to'lov"), value: facts.monthly }] : []),
+    ...(facts.debt === 0 && facts.nextAmount > 0 && facts.nextAmount !== facts.monthly ? [{ id: "next", label: tl("Keyingi to'lov"), value: facts.nextAmount }] : []),
   ];
   const errors = {
-    course: !refund && active.length > 1 && !f.enrollmentId ? "Kursni tanlang" : null,
-    amount: !f.amount ? "Summani tanlang yoki kiriting" : refund && a && f.amount > a.refundable ? `Ko'pi bilan ${fmt.money(a.refundable)}` : null,
+    course: !refund && active.length > 1 && !f.enrollmentId ? tl("Kursni tanlang") : null,
+    amount: !f.amount ? tl("Summani tanlang yoki kiriting") : refund && a && f.amount > a.refundable ? tl("Ko'pi bilan {0}", fmt.money(a.refundable)) : null,
     method: !f.methodId ? "To'lov usulini tanlang" : null,
-    note: refund && !f.note.trim() ? "Qaytarish sababini yozing" : null,
-    date: f.date > today ? "Kelgusi sana bo'lmaydi" : null,
+    note: refund && !f.note.trim() ? tl("Qaytarish sababini yozing") : null,
+    date: f.date > today ? tl("Kelgusi sana bo'lmaydi") : null,
   };
   const ok = !Object.values(errors).some(Boolean);
   const target = f.enrollmentId && f.enrollmentId !== AUTO ? f.enrollmentId : null;
@@ -95,50 +96,50 @@ export function PaymentDialog({ open, onClose, studentId: fixedStudent, kind = "
   const name = student.data ? fmt.name(student.data) : "…";
 
   return (
-    <Modal open={open} onClose={onClose} wide title={done ? (refund ? "Pul qaytarildi" : "To'lov qabul qilindi") : refund ? "Pul qaytarish" : "To'lov qabul qilish"}
-      description={done ? undefined : !studentId ? "O'quvchini ism, telefon yoki ID bo'yicha toping." : undefined}
+    <Modal open={open} onClose={onClose} wide title={done ? (refund ? tl("Pul qaytarildi") : tl("To'lov qabul qilindi")) : refund ? tl("Pul qaytarish") : tl("To'lov qabul qilish")}
+      description={done ? undefined : !studentId ? tl("O'quvchini ism, telefon yoki ID bo'yicha toping.") : undefined}
       footer={done ? (
-        <><Button variant="outline" onClick={printReceipt}><Printer />Chekni chop etish</Button>{!fixedStudent && <Button variant="outline" onClick={() => reset(null)}>Keyingi to'lov</Button>}<Button onClick={onClose}>Tayyor</Button></>
+        <><Button variant="outline" onClick={printReceipt}><Printer />{tl("Chekni chop etish")}</Button>{!fixedStudent && <Button variant="outline" onClick={() => reset(null)}>{tl("Keyingi to'lov")}</Button>}<Button onClick={onClose}>{tl("Tayyor")}</Button></>
       ) : studentId ? (
-        <><Button variant="outline" onClick={onClose}>Bekor qilish</Button>
-          <Button onClick={submit} disabled={m.isPending || !a} className="min-w-[200px]">{m.isPending && <Spinner />}{f.amount ? `${refund ? "Qaytarish" : "Qabul qilish"}: ${fmt.money(f.amount)}` : refund ? "Qaytarishni saqlash" : "To'lovni saqlash"}</Button></>
-      ) : <Button variant="outline" onClick={onClose}>Bekor qilish</Button>}>
+        <><Button variant="outline" onClick={onClose}>{tl("Bekor qilish")}</Button>
+          <Button onClick={submit} disabled={m.isPending || !a} className="min-w-[200px]">{m.isPending && <Spinner />}{f.amount ? `${refund ? tl("Qaytarish") : tl("Qabul qilish")}: ${fmt.money(f.amount)}` : refund ? tl("Qaytarishni saqlash") : tl("To'lovni saqlash")}</Button></>
+      ) : <Button variant="outline" onClick={onClose}>{tl("Bekor qilish")}</Button>}>
       {done ? (
         <div className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md bg-success-soft px-3 py-2.5 text-[13px] text-success">
-            <CheckCircle2 className="h-5 w-5" aria-hidden /><b>{fmt.money(done.payment.amount)} saqlandi · {done.payment.receiptNo}</b>
-            <span className="text-foreground">Qoldiq qarz: <b className="num">{fmt.money(done.account.debt)}</b>{done.account.credit > 0 && <> · avans <b className="num">{fmt.money(done.account.credit)}</b></>}</span>
+            <CheckCircle2 className="h-5 w-5" aria-hidden /><b>{tlx("{0} saqlandi · {1}", fmt.money(done.payment.amount), done.payment.receiptNo)}</b>
+            <span className="text-foreground">{tl("Qoldiq qarz:")}{" "}<b className="num">{fmt.money(done.account.debt)}</b>{done.account.credit > 0 && <>{" "}{tl("· avans")}{" "}<b className="num">{fmt.money(done.account.credit)}</b></>}</span>
           </div>
           <Receipt p={done.payment} after={done.account} />
         </div>
       ) : !studentId ? <StudentPicker onPick={(s) => setStudentId(s.id)} /> : (
         <div className="flex flex-col gap-4">
           {/* who and what is owed */}
-          <section className="rounded-lg border bg-muted/40 p-3" aria-label="O'quvchi va qarz">
+          <section className="rounded-lg border bg-muted/40 p-3" aria-label={tl("O'quvchi va qarz")}>
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="min-w-0"><b className="block text-[15px]">{name}</b><span className="text-xs text-muted-foreground">{student.data?.code} · {student.data?.phone}</span></div>
-              {!fixedStudent && <Button size="sm" variant="ghost" onClick={() => reset(null)}>Boshqa o'quvchi</Button>}
+              {!fixedStudent && <Button size="sm" variant="ghost" onClick={() => reset(null)}>{tl("Boshqa o'quvchi")}</Button>}
             </div>
             <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">
-              {(refund ? [["Qaytarish mumkin", a ? fmt.money(a.refundable) : "…", ""], ["Qarz", a ? fmt.money(a.debt) : "…", ""]] : [
-                ["Qarz", facts ? fmt.money(facts.debt) : "…", facts?.debt ? "text-destructive" : ""],
-                ["Oylik to'lov", facts ? fmt.money(facts.monthly) : "…", ""],
-                ["To'lov muddati", facts?.deadline ? fmt.date(facts.deadline) : "—", ""],
-                ["Kechikish", facts ? (facts.overdueDays ? `${facts.overdueDays} kun` : "Yo'q") : "…", facts?.overdueDays ? "text-destructive" : ""],
+              {(refund ? [[tl("Qaytarish mumkin"), a ? fmt.money(a.refundable) : "…", ""], [tl("Qarz"), a ? fmt.money(a.debt) : "…", ""]] : [
+                [tl("Qarz"), facts ? fmt.money(facts.debt) : "…", facts?.debt ? "text-destructive" : ""],
+                [tl("Oylik to'lov"), facts ? fmt.money(facts.monthly) : "…", ""],
+                [tl("To'lov muddati"), facts?.deadline ? fmt.date(facts.deadline) : "—", ""],
+                [tl("Kechikish"), facts ? (facts.overdueDays ? tl("{0} kun", facts.overdueDays) : tl("Yo'q")) : "…", facts?.overdueDays ? "text-destructive" : ""],
               ]).map(([k, v, cls]) => <div key={k}><dt className="text-xs text-muted-foreground">{k}</dt><dd className={cn("num text-[15px] font-bold", cls)}>{v}</dd></div>)}
             </dl>
           </section>
 
           {/* 1. course */}
-          {!refund && active.length === 1 && <p className="text-[13px]"><span className="font-semibold">1. Kurs:</span> <b>{active[0].courseName}</b> <span className="text-muted-foreground">· {active[0].groupName}</span></p>}
+          {!refund && active.length === 1 && <p className="text-[13px]"><span className="font-semibold">{tl("1. Kurs:")}</span> <b>{active[0].courseName}</b> <span className="text-muted-foreground">· {active[0].groupName}</span></p>}
           {!refund && active.length > 1 && (
-            <Field label="1. Kurs" group error={tried ? errors.course : null}>
-              <div role="radiogroup" aria-label="Qaysi kurs uchun" className="grid gap-1.5 sm:grid-cols-2">
-                {[...active.map((e) => ({ id: e.id, label: e.courseName, sub: e.groupName, debt: balanceOf(e.id) })), { id: AUTO, label: "Barcha kurslar bo'yicha", sub: "Eng eski qarzdan boshlab taqsimlanadi", debt: a?.debt ?? 0 }].map((o) => (
+            <Field label={tl("1. Kurs")} group error={tried ? errors.course : null}>
+              <div role="radiogroup" aria-label={tl("Qaysi kurs uchun")} className="grid gap-1.5 sm:grid-cols-2">
+                {[...active.map((e) => ({ id: e.id, label: e.courseName, sub: e.groupName, debt: balanceOf(e.id) })), { id: AUTO, label: tl("Barcha kurslar bo'yicha"), sub: tl("Eng eski qarzdan boshlab taqsimlanadi"), debt: a?.debt ?? 0 }].map((o) => (
                   <button key={o.id} type="button" role="radio" aria-checked={f.enrollmentId === o.id} onClick={() => set({ enrollmentId: o.id, amount: null })}
                     className={cn("flex min-h-11 items-center justify-between gap-2 rounded-md border border-input bg-card px-3 py-2 text-left hover:bg-muted", f.enrollmentId === o.id && "border-2 border-primary bg-accent")}>
                     <span className="min-w-0"><b className="block truncate text-[13px]">{o.label}</b><span className="block truncate text-xs text-muted-foreground">{o.sub}</span></span>
-                    <span className="shrink-0 text-right text-xs">{o.debt > 0 ? <><span className="block text-muted-foreground">Qarz</span><Money value={o.debt} tone="debt" /></> : <span className="text-success">Qarz yo'q</span>}</span>
+                    <span className="shrink-0 text-right text-xs">{o.debt > 0 ? <><span className="block text-muted-foreground">{tl("Qarz")}</span><Money value={o.debt} tone="debt" /></> : <span className="text-success">{tl("Qarz yo'q")}</span>}</span>
                   </button>
                 ))}
               </div>
@@ -146,7 +147,7 @@ export function PaymentDialog({ open, onClose, studentId: fixedStudent, kind = "
           )}
 
           {/* 2. amount */}
-          <Field label={refund ? "1. Qaytariladigan summa" : "2. Summa"} group error={tried ? errors.amount : null}>
+          <Field label={refund ? tl("1. Qaytariladigan summa") : tl("2. Summa")} group error={tried ? errors.amount : null}>
             <div className="flex flex-wrap gap-1.5" ref={amountRef}>
               {quick.map((q) => (
                 <button key={q.id} type="button" aria-pressed={f.amount === q.value} onClick={() => set({ amount: q.value })}
@@ -154,28 +155,28 @@ export function PaymentDialog({ open, onClose, studentId: fixedStudent, kind = "
                   <span className="text-xs font-semibold text-muted-foreground">{q.label}</span><span className="num text-sm font-bold">{fmt.money(q.value)}</span>
                 </button>
               ))}
-              <MoneyInput className="min-w-[180px] flex-1" value={f.amount} onChange={(v) => set({ amount: v })} invalid={tried && !!errors.amount} placeholder="Boshqa summa" autoFocus={quick.length === 0} />
+              <MoneyInput className="min-w-[180px] flex-1" value={f.amount} onChange={(v) => set({ amount: v })} invalid={tried && !!errors.amount} placeholder={tl("Boshqa summa")} autoFocus={quick.length === 0} />
             </div>
           </Field>
 
           {/* 3. method */}
-          <Field label={refund ? "2. To'lov usuli" : "3. To'lov usuli"} group error={tried ? errors.method : null}><MethodPicker value={f.methodId} onChange={(id) => set({ methodId: id })} /></Field>
+          <Field label={refund ? tl("2. To'lov usuli") : tl("3. To'lov usuli")} group error={tried ? errors.method : null}><MethodPicker value={f.methodId} onChange={(id) => set({ methodId: id })} /></Field>
 
           {/* secondary: date and note */}
           <button type="button" onClick={() => setMore((x) => !x)} aria-expanded={more} className="flex items-center gap-1 self-start text-[13px] font-semibold text-muted-foreground hover:text-foreground">
-            <ChevronDown className={cn("h-4 w-4 transition-transform", more && "rotate-180")} aria-hidden />Sana: {f.date === today ? "bugun" : fmt.date(f.date)}{f.note && " · izoh bor"} — {more ? "yashirish" : "o'zgartirish / izoh"}
+            <ChevronDown className={cn("h-4 w-4 transition-transform", more && "rotate-180")} aria-hidden />{tl("Sana:")}{" "}{f.date === today ? tl("bugun") : fmt.date(f.date)}{f.note && tl(" · izoh bor")} — {more ? tl("yashirish") : tl("o'zgartirish / izoh")}
           </button>
           {more && (
             <div className="grid gap-3 sm:grid-cols-[180px_minmax(0,1fr)]">
-              <Field label="To'lov sanasi" error={tried ? errors.date : null}><Input type="date" value={f.date} max={today} onChange={(e) => set({ date: e.target.value })} /></Field>
-              <Field label={refund ? "Sabab" : "Izoh"} required={refund} error={tried ? errors.note : null}><Textarea rows={2} value={f.note} onChange={(e) => set({ note: e.target.value })} placeholder={refund ? "Masalan: o'qishni to'xtatdi" : "Ixtiyoriy"} /></Field>
+              <Field label={tl("To'lov sanasi")} error={tried ? errors.date : null}><Input type="date" value={f.date} max={today} onChange={(e) => set({ date: e.target.value })} /></Field>
+              <Field label={refund ? tl("Sabab") : tl("Izoh")} required={refund} error={tried ? errors.note : null}><Textarea rows={2} value={f.note} onChange={(e) => set({ note: e.target.value })} placeholder={refund ? tl("Masalan: o'qishni to'xtatdi") : tl("Ixtiyoriy")} /></Field>
             </div>
           )}
 
           {/* preview before saving */}
           {f.amount && f.methodId ? (
-            <section aria-label="Saqlashdan oldin tekshiring" className="rounded-lg border-2 border-primary/25 bg-accent/40 p-3 text-[13px]">
-              <p className="font-semibold">Tekshiring va saqlang</p>
+            <section aria-label={tl("Saqlashdan oldin tekshiring")} className="rounded-lg border-2 border-primary/25 bg-accent/40 p-3 text-[13px]">
+              <p className="font-semibold">{tl("Tekshiring va saqlang")}</p>
               <p className="mt-1"><b className="num">{fmt.money(f.amount)}</b> · {method?.name}{f.date !== today && ` · ${fmt.date(f.date)}`}</p>
               {preview && (
                 <>
@@ -183,17 +184,17 @@ export function PaymentDialog({ open, onClose, studentId: fixedStudent, kind = "
                     {preview.items.map(({ o, take, full }) => (
                       <li key={o.id} className="flex justify-between gap-3"><span>{fmt.month(o.month)} · {a!.enrollments.find((e) => e.id === o.enrollmentId)?.courseName}{!full && " (qisman)"}</span><span className="num">{fmt.amount(take)}</span></li>
                     ))}
-                    {preview.advance > 0 && <li className="flex justify-between gap-3 text-success"><span>Avans (keyingi oylar uchun)</span><span className="num">{fmt.amount(preview.advance)}</span></li>}
+                    {preview.advance > 0 && <li className="flex justify-between gap-3 text-success"><span>{tl("Avans (keyingi oylar uchun)")}</span><span className="num">{fmt.amount(preview.advance)}</span></li>}
                   </ul>
-                  <p className="mt-1.5 border-t pt-1.5">Qoldiq qarz: <b className={cn("num", preview.debtAfter > 0 && "text-destructive")}>{fmt.money(preview.debtAfter)}</b>{preview.debtAfter === 0 && " — qarz yopiladi"}</p>
+                  <p className="mt-1.5 border-t pt-1.5">{tl("Qoldiq qarz:")}{" "}<b className={cn("num", preview.debtAfter > 0 && "text-destructive")}>{fmt.money(preview.debtAfter)}</b>{preview.debtAfter === 0 && tl(" — qarz yopiladi")}</p>
                 </>
               )}
-              {refund && a && <p className="mt-1">Qolgan avans: <b className="num">{fmt.money(Math.max(0, a.refundable - f.amount))}</b></p>}
+              {refund && a && <p className="mt-1">{tl("Qolgan avans:")}{" "}<b className="num">{fmt.money(Math.max(0, a.refundable - f.amount))}</b></p>}
             </section>
-          ) : facts && facts.deadline && !refund ? <p className="text-xs text-muted-foreground">Keyingi to'lov: {dueText(facts.deadline, facts.overdueDays)}.</p> : null}
+          ) : facts && facts.deadline && !refund ? <p className="text-xs text-muted-foreground">{tlx("Keyingi to'lov: {0}.", dueText(facts.deadline, facts.overdueDays))}</p> : null}
           {m.error && (
             <p role="alert" className="flex items-start gap-2 rounded-md bg-danger-soft px-3 py-2 text-[13px] text-destructive"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-              <span><b>Saqlanmadi.</b> {m.error.message} Ma'lumotlar saqlanib qoldi — qayta urinib ko'ring.</span></p>
+              <span><b>{tl("Saqlanmadi.")}</b> {m.error.message}{" "}{tl("Ma'lumotlar saqlanib qoldi — qayta urinib ko'ring.")}</span></p>
           )}
         </div>
       )}

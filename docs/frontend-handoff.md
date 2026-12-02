@@ -20,10 +20,18 @@ All paths are relative to the repo root. Frontend sources live in `client/src/`.
 
 ### 0.2 Two versions of the frontend exist. Read this first.
 
-- **[CODE]** `git log` shows three commits. HEAD is `76d4945 change User Experience` (2026-12-01 18:37). On top of it, the working tree has **43 uncommitted files** (`git status`) that implement a "Pilot simplification v2.2 (2026-12-02)" described in `CLAUDE.md`.
-- **[CODE]** The navigation in **HEAD** (`git show HEAD:client/src/app/permissions.ts`) matches the deployed-demo findings exactly. For example, the administrator has "Davomat" and "Qabul navbati", the teacher has "Bugun / Jadvalim / Guruhlarim / Natijalar", and the student has "Baholar" and "Uy vazifalari". So the deployed demo (https://test-lms-e94f.onrender.com/) is very probably built from HEAD. **[UNVERIFIED]**: confirm the deployed build hash on Render.
-- **[CODE]** The **working tree** already implements most of R2, R3, R4, R5 and R6. Teachers are attendance-only. Administrators have no attendance. Every student name links to `/students/:id`. Payments have no transaction number. There is a recurring weekly schedule without dates. Reports are sectioned.
-- **This report describes the working tree** (the code that will ship next). Where HEAD/deployed behaves differently, it says so.
+- **[CODE]** `git log` (as of 2026-12-02 10:51):
+
+  | Commit | Date | What it is |
+  | --- | --- | --- |
+  | `76d4945` "change User Experience" | 2026-12-01 18:37 | the version shown on the deployed demo (see below) |
+  | `f9f29fc` "fix all bugs" | 2026-12-02 10:32 | the "Pilot simplification v2.2" from `CLAUDE.md` (47 files) |
+  | `653ff6e` "another commit" | 2026-12-02 10:51 | clickable attendance history, keyboard-openable table rows, a mock-only failure hook for tests, and the first 1136 lines of this report |
+
+- **[CODE]** The navigation in `76d4945` (`git show 76d4945:client/src/app/permissions.ts`) matches the deployed-demo findings exactly. For example, the administrator has "Davomat" and "Qabul navbati", the teacher has "Bugun / Jadvalim / Guruhlarim / Natijalar", and the student has "Baholar" and "Uy vazifalari". So the deployed demo (https://test-lms-e94f.onrender.com/) is very probably built from `76d4945`. **[UNVERIFIED]**: confirm the deployed build hash on Render.
+- **[CODE]** The **current code** (`653ff6e`) already implements most of R2, R3, R4, R5 and R6. Teachers are attendance-only. Administrators have no attendance. Every student name links to `/students/:id`. Payments have no transaction number. There is a recurring weekly schedule without dates. Reports are sectioned.
+- **[CODE, uncommitted, in progress]** While this report was being finished (2026-12-02, after `653ff6e`), the working tree gained an **uncommitted timetable rework**: `Lesson.seriesId`; `POST /lessons/series {groupId, weekdays[], start, end, teacherId, roomId}` (one series per weekday, 12 weeks); `POST /lessons/plan` (dry run returning conflicts plus free rooms and teachers); and `PATCH /lessons/{id}` with `scope: "one" | "following"` (`client/src/api/endpoints.ts`, `contracts.ts`, `mock/server.ts`, `features/timetable/*`). It moves toward the `schedule_rules` design in §C.3.6 and §D.3, but it was **not** browser-tested here and may still change. **[UNVERIFIED]**: re-read §B.13 and §C.3.6 against it once it is committed.
+- **This report describes the current code at `653ff6e`.** It calls this the "working tree", the code that will ship next. "HEAD (deployed)" in later sections means `76d4945`, the version on the demo site. Where that version behaves differently, the report says so.
 
 ### 0.3 The Uzbek "database and backend plan" and the TZ are not in the repo
 
@@ -34,7 +42,7 @@ All paths are relative to the repo root. Frontend sources live in `client/src/`.
 ### 0.4 Browser verification done for this report
 
 - **[CODE]** `scripts/ui-check.mjs` is a Playwright script. It signs in as every role at desktop (1440×900), tablet (768×1024) and phone (360×740) sizes. It also runs the main workflows, sweeps every button for no-op handlers, checks that the manager never sees money, and measures timings.
-- The run done for this report used the existing build in `dist/public`, which is newer than every file in `client/src`. Results are in §B.19 (mobile and button audit) and are labelled [BROWSER].
+- For this report, `653ff6e` was built into a temporary folder outside the repo, and an unmodified copy of `scripts/ui-check.mjs` was run against that build (only the port changed, because another preview server was using 4179). Results are in §B.19 (mobile and button audit) and are labelled [BROWSER].
 
 ### 0.5 Architecture facts the backend must know
 
@@ -116,7 +124,7 @@ Notable findings:
 
 **[CODE]** Navigation comes from `NAVIGATION` in `client/src/app/permissions.ts`. `AppShell.tsx` `useNav()` removes any item whose route the session cannot open (`accessFor` and `allowed` in `client/src/app/routes.ts`). The student gets a phone bottom tab bar (first 4 items plus "Yana"), because `MOBILE_FIRST = ["student"]`. All other roles get a sidebar, which becomes a left sheet on phones.
 
-| Role | Working tree (next release) | HEAD = deployed demo ([CODE] `git show HEAD:…permissions.ts`, matches [BROWSER] findings) |
+| Role | Working tree (next release) | HEAD = deployed demo ([CODE] `git show 76d4945:…permissions.ts`, matches [BROWSER] findings) |
 | --- | --- | --- |
 | director | Bosh sahifa · **Moliya:** To'lovlar, Qarzdorlar, Oylik hisobot · **O'quv jarayoni:** O'quvchilar, Guruhlar, Dars jadvali, Ustozlar, Hisobotlar · Sozlamalar | same |
 | manager | Bosh sahifa, O'quvchilar, Guruhlar, Dars jadvali, Ustozlar, Kurslar, Hisobotlar | same |
@@ -160,7 +168,7 @@ Notable findings:
 | `/settings/audit` | audit.read | `features/system/AuditPage.tsx` | dir | settings card |
 | `/profile` | — | `features/profile/ProfilePage.tsx` | all | user menu; "Profil va parol" on phones |
 
-Routes that existed in HEAD and were removed in the working tree ([CODE] `git show HEAD:client/src/app/routes.ts`; the files are staged as deleted):
+Routes that existed in `76d4945` (deployed) and were removed in `f9f29fc` ([CODE] `git show 76d4945:client/src/app/routes.ts`; the files below were deleted in that commit):
 - `/my/homework` (`features/student/HomeworkPage.tsx`) and `/my/progress` (`features/student/ProgressPage.tsx`).
 - `TeacherDashboard.tsx` and `StudentDrawer.tsx`.
 - In HEAD, teachers could also open `/groups`, `/groups/:id`, `/timetable` and `/reports` (via `roles: ["teacher"]` and `reports.teacher`).
@@ -331,7 +339,7 @@ This is the single student page (R4). The old drawer `StudentDrawer.tsx` is dele
 | Header | Full name, code, branch, status badge (O'qiydi / Kursi yo'q / Arxivda), phone and guardian phone as `tel:` links, active courses and groups. Finance roles also see total debt, advance, overdue amount with days, and next payment date and amount. | [CODE] |
 | Course cards | Per active or frozen enrollment: course, group, start date, monthly net fee, debt, overdue amount, obligation status badge, next deadline, and a "To'lov qabul qilish" button for that course. **Per-course debt is computed in the browser** (`courseMoney`) from `account.obligations`. | [CODE] |
 | Buttons | "To'lov qabul qilish" (payments.write), "Kurs qo'shish" (enrollments.write), "Tahrirlash" (students.write, inline form). ⋯ menu per enrollment: "Guruhni almashtirish", "Muzlatish", "Davom ettirish", "O'qishni yakunlash"; plus "Arxivlash / Arxivdan chiqarish". | [CODE] |
-| Tabs | Umumiy · To'lovlar (finance: `StudentMoney`) · Kurslar tarixi (all enrollments with their event history) · Davomat (attendance.read only) · Faoliyat (timeline built **client-side** from `registeredAt`, `enrollment.history`, payments, adjustments). | [CODE] |
+| Tabs | Umumiy · To'lovlar (finance: `StudentMoney`) · Kurslar tarixi (all enrollments with their event history) · Davomat (attendance.read only; `AttendanceHistoryTable` from `features/attendance/AttendanceHistory.tsx`: clicking a row or pressing Enter opens a read-only record modal with date, time, course, group, teacher, mark and note) · Faoliyat (timeline built **client-side** from `registeredAt`, `enrollment.history`, payments, adjustments). | [CODE] |
 | Writes | `PATCH /students/{id}` (edit: names, phone, guardian, birthDate, notes; **no phone validation on update** in the mock). `PATCH /students/{id} {status: archived\|active}` (422 while any enrollment is active or frozen). `POST /enrollments {studentId, groupId, startDate, monthlyFee?, discount?, mode?}`. `POST /enrollments/{id}/transfer {groupId, date, monthlyFee?, discount?}`. `POST /enrollments/{id}/status {status: frozen\|active\|terminated, reason}` (reason required except when resuming). | [CODE] |
 | Second course (R4) | "Kurs qo'shish" → `EnrollDialog`: pick any visible group except groups the student is already in, then billing fields. A new enrollment row is created under the **same student**. The UI and mock also allow a **second group of the same course** (only the same group is refused): decide if that is wanted. | [CODE]/[UNVERIFIED] policy |
 | Group transfer | Same course: the mock **overwrites `enrollment.groupId` and `branchId`** and appends a `transferred` history event. There is no dated group-membership record. Other course: the old enrollment becomes `terminated` with `endDate = date − 1`, and a new enrollment is created with `transferredFrom`. | [CODE] `server.ts` `enrollmentsRoute` |
@@ -420,6 +428,7 @@ This is the single student page (R4). The old drawer `StudentDrawer.tsx` is dele
 | One-off lesson | Mode "Bir martalik dars": group, **date**, start, end, room, teacher (any teacher of the branch) → `POST /lessons`. | [CODE] |
 | Exception | Edit one lesson (`PATCH /lessons/{id}` date, start, end, room, teacher), cancel with a reason (`POST /lessons/{id}/cancel`), restore (`/restore`). Holidays cancel and restore lessons automatically (`/holidays`). | [CODE] |
 | Horizon | Instances are materialised **only** at group creation and on a schedule change (12 weeks). **There is no rolling job**: after 12 weeks a group has no future lessons, so no attendance can be taken. | [CODE] `generateLessons(…, weeks = 12)` |
+| In-progress rework | Uncommitted series-per-weekday model (`seriesId`, `/lessons/series`, `/lessons/plan`, edit scope one/following): see §0.2. Not described here. | [CODE] uncommitted |
 | R6 deltas | The requirement says the rule has weekday, time, group, teacher, room and no date. **[PROPOSED]** A `schedule_rules` table, one row per weekday slot with its own time, room and teacher (§D.3), plus a daily job that materialises `lesson_sessions` N weeks ahead. Group creation still requires a `startDate` [CODE]. It can stay as the first date sessions are generated from. | [REQ]/[PROPOSED] |
 
 **Conflict handling in the current UI (R6, documented as asked)**
@@ -521,7 +530,7 @@ This is the single student page (R4). The old drawer `StudentDrawer.tsx` is dele
 | Bosh sahifa | `GET /students/{personId}/progress`, `GET /lessons?from=today&to=+14&status=scheduled`, `GET /me/account` | Next lesson card, debt or "Qarzingiz yo'q" card (→ `/my/payments`), attendance %, course list | [CODE] |
 | Jadval | `TimetablePage` (own groups) | read-only | [CODE] |
 | To'lovlarim | `GET /me/account` (StudentAccount) | Current status, open months, course prices with discounts, payment history with receipt modal and print. **No online payment.** | [CODE] |
-| Davomat | progress `attendance[]` | rate, late, absent | [CODE] |
+| Davomat | progress `attendance[]` | rate, late, absent; the same `AttendanceHistoryTable` with a details modal per record | [CODE] |
 | Kurslarim | progress `courses[]` + materials | see B.14 | [CODE] |
 | Mobile | Bottom tab bar, `pb-20` safe area | — | [CODE] `AppShell.tsx` |
 
@@ -539,6 +548,55 @@ This is the single student page (R4). The old drawer `StudentDrawer.tsx` is dele
 | Audit | `GET /audit?q=&entity=&page=&pageSize=50` → `Paged<AuditEntry>` | The mock keeps only the last 2000 entries | [CODE] |
 | Profile | `POST /auth/password {currentPassword, newPassword}` (≥ 8 characters), logout | Meaningless for Google-only accounts (§C.4) | [CODE] |
 
+### B.19 Browser audit: workflows, buttons, mobile, states (R8)
+
+**Run:** `653ff6e` built into a temporary folder, `scripts/ui-check.mjs` unchanged except for the port, Microsoft Edge through Playwright, mock API, 2026-12-02 (§0.4). Everything below is **[BROWSER]**, against the **mock**. It shows the frontend behaves correctly; it says nothing about a backend.
+
+| Check | Result |
+| --- | --- |
+| Screenshots | 118 (all roles × desktop 1440 / tablet 768 / phone 360) |
+| Workflows | **19 / 19 pass**. Manager finance hidden and URL-blocked. Registration with first payment and receipt. Duplicate phone → enroll the existing student. Payment from the debtor list with the list updating. Payment validation on a phone. Payment from the profile without a transaction number. Profile header. Attendance gone for the admin. Every student name → the same profile. Room calendar hover-create. Teacher mark → save → reopen. Teacher failed save keeps the marks, then retry works. Recurring weekly form without dates, with the conflict shown. Reports sections, filters, drill-down and Excel. Drag-and-drop move (mouse). Course with price. Monthly report → 10-sheet Excel. Attendance history row → record modal (click and Enter). Student debt and receipts on a phone. |
+| Measured tasks | 7 / 7. Find a student: 2 interactions, 0.44 s. Open payment from the list: 1, 0.07 s. Standard payment: 3, 0.41 s. Teacher attendance: 3, 0.16 s. Room check: 1, 0.07 s. Monthly Excel: 2, 0.43 s. New student + course + first payment: 9, 1.24 s. |
+| Dead-button sweep | 405 distinct buttons pressed across all roles; **0** did nothing |
+| Manager money leak | none (navigation, URLs, on-screen text) |
+| Page-wide horizontal overflow | none at 360 / 768 / 1440. Wide tables scroll inside their own box. |
+| Console errors; English or broken date text | none |
+| Timings (mock) | First contentful paint 0.40 s, 130 KB JS on login. Login → dashboard 0.17 s. Route loads about 0.56–0.59 s. In-app navigation 40–77 ms. Monthly report opens in 1.19 s. No long tasks. |
+| Harness noise | 6 "Target page … closed" messages from the script closing pages with requests still pending. These are not app errors. |
+
+**What I saw in the phone screenshots myself** (things the script does not measure):
+- **Payment dialog at 360 px** (`flow-payment-phone-validation.png`): the course choice cards are **cut off on the right**, so the "Qarz" label and the amounts are partly hidden. The page has no overflow, so the automatic check misses this. [BROWSER] The cause is in `features/finance/PaymentDialog.tsx` (course card layout): **[UNVERIFIED]**, not traced to a line.
+- Teacher Davomat on a phone: cards are readable, and the status, time and "Davomat ›" action are visible. [BROWSER]
+- Student profile on a phone: header, debt facts and actions fit. The tab strip scrolls sideways ("Faoliyat" is partly off-screen). [BROWSER]
+- Timetable on a phone: day view only fits one column. The filter row scrolls sideways (the third filter is off-screen). [BROWSER]
+- Debtors on a phone: the KPI amounts wrap onto 3 lines ("7 700 000 so'm"). The table scrolls inside its box. [BROWSER]
+- Student "To'lovlarim" on a phone: debt card, overdue months and bottom tabs are all clear. [BROWSER]
+
+**Not covered by this run:**
+- **[UNVERIFIED]** Drag-and-drop on a **touch** device. The script moves lessons with a mouse. HTML5 drag events usually do not fire from touch, so on phones and tablets the lesson panel's suggestions and the edit dialog are the reliable ways to move a lesson. Check: `features/timetable/TimeGrid.tsx` `onMove` on a real phone.
+- **[UNVERIFIED]** Loading states under real network latency. The mock answers instantly. `VITE_MOCK_LATENCY_MS` can simulate delay ([CODE] `client.ts`); it was not used in this run.
+- **[UNVERIFIED]** Error states for real server errors (500, 401 expiry in the middle of a form). Only the mock network-failure hook (`__mockFailNext`) was exercised, on the attendance save.
+- **[BROWSER]** The deployed demo (`76d4945`) was not re-tested. Its behaviour is in the findings you gave me.
+
+**States per screen [CODE]** (shared kit, `components/kit.tsx`):
+- **Loading:** `DataTable` skeleton rows or `PageLoading`.
+- **Error:** `ErrorState` with a retry button. Mutations show the "Saqlanmadi" toast with the server message. The payment dialog and the attendance sheet show errors inline and keep the entered data.
+- **Empty:** `EmptyState` per table and panel.
+- **Success:** toast, or a success panel (registration, payment).
+
+### B.20 Requirements R1–R8: where each stands
+
+| Req | What it asks [REQ] | Current code (`653ff6e`) | What the backend must add or decide |
+| --- | --- | --- | --- |
+| R1 | Manager sees all branches; branch access separate from finance | ✓ The manager is all-branch with a branch filter and is finance-locked by code (`FINANCE_LOCKED`), not only by the matrix [CODE] A.1–A.2. Branch access is **role-based**, not data. | `user_branch_access` / `all_branches` (D.2), `branchAccess` in the session (C.3.1), server-side redaction (C.1 #6) |
+| R2 | Teachers do attendance only; list student pages that depended on removed workflows | ✓ Teacher nav = Davomat only; pilot switches remove grades and content [CODE] A.2–A.3. Student Grades and Homework pages were deleted in `f9f29fc`. Remnants: progress `grades` and `homework`, the "Mavzu" columns, materials, the `averageGrade` risk filter (B.14 table). | Substitute-teacher visibility, dated rosters, version check (C.3.7, D.6) |
+| R3 | No attendance in the admin workspace; name the shared components affected | ✓ Admin has no `attendance.read` or `attendance.write`; the mock nulls the figures [CODE]. Components that show or hide attendance by `attendance.read`: `StudentsPage` (column, `risk` filter), `StudentWorkspace` (Davomat tab), `GroupsPage` (column), `GroupDetailPage` (journal tab), `TeachersPage` (on-time column), `LessonPanel` ("Davomat kiritish"), `ReportsPage` (attendance section), `DirectorDashboard` and `ManagerDashboard`, `NetworkTable` (`views.tsx`), and on the server `adminDashboard` (`missingAttendance`, `atRisk`), accounting sheet 10 "Davomat". [CODE] grep of `attendance.read` / `attendanceRate` / `missingAttendance` in `client/src/features` | Same gating in serializers; skip computing attendance for callers without permission |
+| R4 | Every name opens the same profile; another course under the same profile | ✓ (B.5, B.7, B.10, B.12; browser workflow in B.19) | `group_memberships` history (D.4); policy on two groups of one course (E.3 #2) |
+| R5 | Simple payment, no transaction number, partial, cross-course allocation, counted once | ✓ in UI and mock (B.8). Allocation is computed, not stored. Targeting is per course, not per charge. | Port `billing.ts`; `charges` + `payment_allocations` (D.5); revenue = payments (E.2 #6) |
+| R6 | Weekly rules (weekday, time, group, teacher, room) without date; dated instances for attendance; document conflicts | Partly: one slot for all weekdays, teacher implicit, 12-week one-off generation [CODE] B.13. Conflicts documented in B.13. | `schedule_rules` per weekday + generator job (C.3.6, D.3) |
+| R7 | Report indicators and filters per role, per branch and all branches | ✓ 7 sections with per-permission gating (B.16 table); expenses have no source | Expenses decision (C.3.9); optional extra sections (C.3.10) |
+| R8 | Buttons, mobile flows, loading / empty / error / success states | See B.19 (browser) and the shared states in the §B intro | Keep error `message` texts in Uzbek; return 409 / 422 as listed in C.2 |
+
 ---
 
 ## C. API handoff
@@ -555,7 +613,8 @@ This is the single student page (R4). The old drawer `StudentDrawer.tsx` is dele
 | 6 | Responses are **redacted** by permission: finance keys for callers without `finance.read`, attendance keys for staff without `attendance.read` (§0.5 #8). This must be enforced server-side, in serializers, not only by hiding UI. | [CODE] `server.ts` `redact`, `hideAttendance` |
 | 7 | Branch scope is applied **inside** every list or get: admin (and teacher, student) pinned to their branch, `branchId` param honoured only for director and manager. Access to an object outside scope → 403 (the mock uses 403 rather than 404). | [CODE] `server.ts` `branchScope`, `canSeeStudent` |
 | 8 | Every write appends an audit entry `{at, userId, userName, action, entity, entityId, details}`. | [CODE] `server.ts` `audit` |
-| 9 | `docs/openapi.yaml` and `docs/API_CONTRACTS.md` already describe this contract. **[UNVERIFIED]**: their sync with the working-tree changes was not diffed line by line; both files are modified in the working tree. | [CODE]/[UNVERIFIED] |
+| 9 | `docs/openapi.yaml` and `docs/API_CONTRACTS.md` already describe this contract. **[UNVERIFIED]**: they were updated in `f9f29fc` and `653ff6e`, but were not diffed line by line against `endpoints.ts` for this report. | [CODE]/[UNVERIFIED] |
+| 10 | `client.ts` `viaMock` has a test hook (`window.__mockFailNext = "PUT"` makes the next PUT fail like a network error). It works only in mock mode and is not part of the backend contract. | [CODE] |
 
 ### C.2 Existing endpoints (what the frontend calls today)
 
@@ -584,7 +643,7 @@ Source for every row: `client/src/api/endpoints.ts` (path, method, types) and `c
 | POST `/students` | `RegisterInput` (B.6) | `RegisterResult` | `students.write` (+ `payments.write` for `firstPayment`) | 409 duplicate phone / group full / locked month, 422 | Registration |
 | GET `/students/{id}` | — | `StudentRow` | `students.read`, in scope | 403, 404 | Profile |
 | PATCH `/students/{id}` | names, phone, guardian, birthDate, notes, `status` | `Student` | `students.write` | 422 archive with active course | Profile |
-| GET `/students/{id}/progress` | — | `StudentProgress {courses[] {attendanceRate, grades[], averageGrade…}, attendance[], homework[]}` | staff with access, or the student themself | 403 | Profile Davomat, student cabinet |
+| GET `/students/{id}/progress` | — | `StudentProgress {courses[] {attendanceRate, grades[], averageGrade…}, attendance: AttendanceHistoryRow[] {id = "lessonId:studentId" (stable), lessonId, date, start, end, courseName, groupName, teacherName, mark, topic, note}, homework[]}` | staff with access, or the student themself | 403 | Profile Davomat, student cabinet |
 | GET `/students/{id}/account` | — | `StudentAccount` | `finance.read` | 403 | Profile, Money tab |
 | GET `/enrollments` | `studentId, groupId, status` | `EnrollmentRow[]` | `students.read` / `enrollments.write` | — | Profile, Enrollments |
 | POST `/enrollments` | `{studentId, groupId, startDate, monthlyFee?, discount?, mode?}` | `Enrollment` | `enrollments.write` | 409 already enrolled / full / locked month, 422 | Profile, Group |
@@ -1030,6 +1089,7 @@ attendance_record_history (...)                      -- optional: old value on e
 - **Edit window:** `session.date BETWEEN today − attendanceEditDays AND today`, own teacher only. In the service, not the DB.
 - **Session deletion:** the generator may delete only future sessions **without** attendance ([CODE] `setSchedule` keeps recorded lessons). `ON DELETE RESTRICT` enforces this.
 - **Never delete existing attendance or grade data** ([CODE] `CLAUDE.md` pilot rule).
+- **History row id [CODE]:** the frontend keys attendance history rows by `"{lessonId}:{studentId}"` (`contracts.ts` `AttendanceHistoryRow`, opened by that id in `AttendanceHistory.tsx`). The backend must return exactly this id. The `UNIQUE (lesson_session_id, student_id)` key above guarantees it is unique.
 
 ### D.7 Monthly accounting and month locks
 

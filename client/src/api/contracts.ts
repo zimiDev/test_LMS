@@ -171,7 +171,13 @@ export interface Lesson {
   status: LessonStatus;
   cancelReason: string;
   attendanceTaken: boolean;
+  /** Weekly series this lesson belongs to (same group, weekday and time); null = one-time lesson. */
+  seriesId: ID | null;
 }
+/** Which lessons an edit or move changes: only this one, or this one and the later lessons of its weekly series. */
+export type EditScope = "one" | "following";
+/** Result of checking a planned lesson or series before saving: what collides and what is free instead. */
+export interface PlanCheck { conflicts: Conflict[]; lessons: number; freeRooms: { id: ID; name: string; capacity: number }[]; freeTeachers: { id: ID; name: string }[] }
 export interface LessonRow extends Lesson { groupName: string; courseName: string; teacherName: string; roomName: string; studentCount: number }
 
 export type AttendanceMark = "present" | "late" | "absent" | "excused";

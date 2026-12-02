@@ -11,9 +11,10 @@ import { addDaysIso, monthEnd, monthStart } from "@/domain/billing";
 import { accountOf, signed } from "./ledger";
 import type { MockDb } from "./seed";
 
-const OB_STATUS: Record<ObligationStatus, string> = { paid: "To'langan", partial: "Qisman", pending: "Kutilmoqda", overdue: "Muddati o'tgan", frozen: "Muzlatilgan", upcoming: "Kelgusi" };
-const ACC_STATUS = { clear: "Qarzi yo'q", due_soon: "To'lov kutilmoqda", overdue: "Qarzdor", advance: "Avans" };
-const DISCOUNT = { none: "—", percent: "Foiz", amount: "Summa" };
+import { tl, tmap } from "@/lib/i18n";
+const OB_STATUS: Record<ObligationStatus, string> = tmap({ paid: "To'langan", partial: "Qisman", pending: "Kutilmoqda", overdue: "Muddati o'tgan", frozen: "Muzlatilgan", upcoming: "Kelgusi" }, ["paid","partial","pending","overdue","frozen","upcoming"]);
+const ACC_STATUS = tmap({ clear: "Qarzi yo'q", due_soon: "To'lov kutilmoqda", overdue: "Qarzdor", advance: "Avans" }, ["clear","due_soon","overdue","advance"]);
+const DISCOUNT = tmap({ none: "—", percent: "Foiz", amount: "Summa" }, ["percent","amount"]);
 
 const col = (key: string, label: string, type: SheetColumn["type"] = "text", width?: number): SheetColumn => ({ key, label, type, width });
 const sum = (rows: SheetRow[], key: string) => rows.reduce((t, r) => t + (Number(r[key]) || 0), 0);
@@ -43,12 +44,12 @@ export function buildMonthlyReport(db: MockDb, month: string, branchId: string |
   const s04Rows: SheetRow[] = monthObs.sort((a, b) => (a.branchId + a.dueDate + a.studentId).localeCompare(b.branchId + b.dueDate + b.studentId)).map((o) => ({
     obligationId: o.id, enrollmentId: o.enrollmentId, studentCode: student(o.studentId).code, studentName: name(o.studentId), branch: bCode(o.branchId), course: course(o.courseId),
     periodStart: o.periodStart, periodEnd: o.periodEnd, dueDate: o.dueDate, deadline: o.deadline, base: o.baseAmount, discount: o.discountAmount, adjustment: o.adjustmentAmount,
-    amount: o.amount, paid: o.paidAmount, balance: o.balance, status: OB_STATUS[o.status] + (o.prorated ? " (qisman oy)" : ""),
+    amount: o.amount, paid: o.paidAmount, balance: o.balance, status: OB_STATUS[o.status] + (o.prorated ? tl(" (qisman oy)") : ""),
   }));
   // 05 — transactions
   const s05Rows: SheetRow[] = txs.map((p) => ({
     id: p.id, receiptNo: p.receiptNo, date: p.date, studentCode: student(p.studentId).code, studentName: name(p.studentId), branch: bCode(p.branchId), enrollmentId: p.enrollmentId ?? "—",
-    course: enrCourse(p.enrollmentId), kind: p.kind === "refund" ? "Qaytarish" : "To'lov", method: method(p.methodId), reference: p.reference || "—", amount: signed(p),
+    course: enrCourse(p.enrollmentId), kind: p.kind === "refund" ? tl("Qaytarish") : tl("To'lov"), method: method(p.methodId), reference: p.reference || "—", amount: signed(p),
     admin: p.createdByName, createdAt: p.createdAt, correctionOf: p.correctionOf ?? "—",
   }));
   // 06 — debts at month end
@@ -76,9 +77,9 @@ export function buildMonthlyReport(db: MockDb, month: string, branchId: string |
   });
   // 09 — refunds and corrections
   const s09Rows: SheetRow[] = [
-    ...txs.filter((p) => p.kind === "refund").map((p) => ({ type: "Qaytarish", id: p.id, relatedId: p.receiptNo, date: p.date, studentCode: student(p.studentId).code, studentName: name(p.studentId), branch: bCode(p.branchId), amount: -p.amount, reason: p.note || "—", admin: p.createdByName })),
-    ...db.payments.filter((p) => p.status === "voided" && inB(p.branchId) && ((p.voidedAt ?? "").slice(0, 7) === month || p.date.slice(0, 7) === month)).map((p) => ({ type: p.correctedBy ? "Tuzatilgan (bekor)" : "Bekor qilingan", id: p.id, relatedId: p.correctedBy ?? "—", date: p.date, studentCode: student(p.studentId).code, studentName: name(p.studentId), branch: bCode(p.branchId), amount: 0, reason: p.voidReason, admin: p.voidedByName })),
-    ...adjs.map((a) => ({ type: "Majburiyat tuzatish", id: a.id, relatedId: a.obligationId, date: a.date, studentCode: student(a.studentId).code, studentName: name(a.studentId), branch: bCode(a.branchId), amount: -a.amount, reason: a.reason, admin: a.createdByName })),
+    ...txs.filter((p) => p.kind === "refund").map((p) => ({ type: tl("Qaytarish"), id: p.id, relatedId: p.receiptNo, date: p.date, studentCode: student(p.studentId).code, studentName: name(p.studentId), branch: bCode(p.branchId), amount: -p.amount, reason: p.note || "—", admin: p.createdByName })),
+    ...db.payments.filter((p) => p.status === "voided" && inB(p.branchId) && ((p.voidedAt ?? "").slice(0, 7) === month || p.date.slice(0, 7) === month)).map((p) => ({ type: p.correctedBy ? tl("Tuzatilgan (bekor)") : tl("Bekor qilingan"), id: p.id, relatedId: p.correctedBy ?? "—", date: p.date, studentCode: student(p.studentId).code, studentName: name(p.studentId), branch: bCode(p.branchId), amount: 0, reason: p.voidReason, admin: p.voidedByName })),
+    ...adjs.map((a) => ({ type: tl("Majburiyat tuzatish"), id: a.id, relatedId: a.obligationId, date: a.date, studentCode: student(a.studentId).code, studentName: name(a.studentId), branch: bCode(a.branchId), amount: -a.amount, reason: a.reason, admin: a.createdByName })),
   ];
   // 10 — attendance
   const s10Rows: SheetRow[] = [];
@@ -134,39 +135,39 @@ export function buildMonthlyReport(db: MockDb, month: string, branchId: string |
   });
 
   const sheets: ReportSheet[] = [
-    { code: "01", name: "01 Umumiy", title: "Umumiy hisobot (filiallar bo'yicha)", totalKeys: ["activeStudents", "newStudents", "opening", "chargedGross", "discounts", "adjustments", "received", "refunds", "net", "closing", "debt", "overdue", "debtors"], rows: s01Rows,
-      columns: [col("branchCode", "Filial kodi", "id", 10), col("branch", "Filial", "text", 16), col("activeStudents", "Faol o'quvchilar", "int"), col("newStudents", "Yangi o'quvchilar", "int"), col("opening", "Boshlang'ich qoldiq", "money"), col("chargedGross", "Hisoblangan (chegirmadan keyin)", "money"), col("discounts", "Chegirmalar", "money"), col("adjustments", "Tuzatishlar", "money"), col("received", "Qabul qilingan", "money"), col("refunds", "Qaytarilgan", "money"), col("net", "Sof tushum", "money"), col("closing", "Yakuniy qoldiq", "money"), col("debt", "Qarz (oy oxiri)", "money"), col("overdue", "Muddati o'tgan qarz", "money"), col("debtors", "Qarzdorlar", "int"), col("attendance", "Davomat %", "pct")] },
-    { code: "02", name: "02 O'quvchilar", title: "O'quvchilar", totalKeys: ["charged", "paid", "debt", "credit"], rows: s02Rows,
-      columns: [col("studentCode", "O'quvchi ID", "id"), col("studentName", "F.I.Sh.", "text", 30), col("phone", "Telefon", "text", 18), col("branch", "Filial", "id"), col("registeredAt", "Ro'yxatdan o'tgan", "date"), col("enrollmentIds", "Yozilish ID", "text", 16), col("courses", "Kurslar", "text", 28), col("charged", "Oy hisoblangan", "money"), col("paid", "Oy to'langan", "money"), col("debt", "Qarz", "money"), col("credit", "Avans", "money"), col("status", "Holat", "text", 16)] },
-    { code: "03", name: "03 Yangi o'quvchilar", title: "Yangi ro'yxatdan o'tganlar", totalKeys: ["fee", "firstPayment"], rows: s03Rows,
-      columns: [col("studentCode", "O'quvchi ID", "id"), col("studentName", "F.I.Sh.", "text", 26), col("phone", "Telefon", "text", 18), col("branch", "Filial", "id"), col("registeredAt", "Sana", "date"), col("admin", "Administrator", "text", 20), col("enrollmentIds", "Yozilish ID", "text", 16), col("courses", "Kurslar", "text", 26), col("groups", "Guruhlar", "text", 22), col("fee", "Oylik to'lov", "money"), col("firstPayment", "Birinchi to'lov", "money")] },
-    { code: "04", name: "04 Majburiyatlar", title: "Oylik to'lov majburiyatlari", totalKeys: ["base", "discount", "adjustment", "amount", "paid", "balance"], rows: s04Rows,
-      columns: [col("obligationId", "Majburiyat ID", "id", 24), col("enrollmentId", "Yozilish ID", "id"), col("studentCode", "O'quvchi ID", "id"), col("studentName", "F.I.Sh.", "text", 24), col("branch", "Filial", "id"), col("course", "Kurs", "text", 22), col("periodStart", "Davr boshi", "date"), col("periodEnd", "Davr oxiri", "date"), col("dueDate", "To'lov sanasi", "date"), col("deadline", "Oxirgi muddat", "date"), col("base", "Narx", "money"), col("discount", "Chegirma", "money"), col("adjustment", "Tuzatish", "money"), col("amount", "To'lanishi kerak", "money"), col("paid", "To'langan", "money"), col("balance", "Qoldiq", "money"), col("status", "Holat", "text", 18)] },
-    { code: "05", name: "05 Tranzaksiyalar", title: "To'lov tranzaksiyalari", totalKeys: ["amount"], rows: s05Rows,
-      columns: [col("id", "Tranzaksiya ID", "id"), col("receiptNo", "Kvitansiya", "id", 18), col("date", "Sana", "date"), col("studentCode", "O'quvchi ID", "id"), col("studentName", "F.I.Sh.", "text", 24), col("branch", "Filial", "id"), col("enrollmentId", "Yozilish ID", "id"), col("course", "Kurs", "text", 20), col("kind", "Turi", "text"), col("method", "To'lov usuli", "text", 22), col("reference", "Chek/ref. raqami", "text", 16), col("amount", "Summa", "money"), col("admin", "Administrator", "text", 20), col("createdAt", "Kiritilgan vaqt", "datetime", 18), col("correctionOf", "Tuzatgan to'lov", "id")] },
-    { code: "06", name: "06 Qarzdorlik", title: "Qarzdorlik (oy oxiriga)", totalKeys: ["debt", "overdue", "unpaid"], rows: s06Rows,
-      columns: [col("studentCode", "O'quvchi ID", "id"), col("studentName", "F.I.Sh.", "text", 24), col("phone", "Telefon", "text", 18), col("guardianPhone", "Vasiy telefoni", "text", 18), col("branch", "Filial", "id"), col("debt", "Qarz", "money"), col("overdue", "Muddati o'tgan", "money"), col("oldestMonth", "Eng eski oy", "id"), col("debtStart", "Qarz boshlangan", "date"), col("overdueDays", "Kechikish (kun)", "int"), col("unpaid", "To'lanmagan oylar", "int"), col("status", "Holat", "text", 16)] },
-    { code: "07", name: "07 To'lov usullari", title: "To'lov usullari bo'yicha", totalKeys: ["count", "received", "refunded", "net"], rows: s07Rows,
-      columns: [col("branch", "Filial", "id"), col("method", "To'lov usuli", "text", 26), col("count", "Tranzaksiyalar", "int"), col("received", "Qabul qilingan", "money"), col("refunded", "Qaytarilgan", "money"), col("net", "Sof summa", "money"), col("share", "Ulush %", "pct")] },
-    { code: "08", name: "08 Chegirmalar", title: "Chegirmalar", totalKeys: ["base", "discount"], rows: s08Rows,
-      columns: [col("obligationId", "Majburiyat ID", "id", 24), col("enrollmentId", "Yozilish ID", "id"), col("studentCode", "O'quvchi ID", "id"), col("studentName", "F.I.Sh.", "text", 24), col("branch", "Filial", "id"), col("course", "Kurs", "text", 20), col("base", "Narx", "money"), col("kind", "Chegirma turi", "text"), col("value", "Qiymati", "text"), col("discount", "Chegirma summasi", "money"), col("reason", "Sabab", "text", 24)] },
-    { code: "09", name: "09 Qaytarish va tuzatish", title: "Qaytarishlar va tuzatishlar", totalKeys: ["amount"], rows: s09Rows,
-      columns: [col("type", "Turi", "text", 20), col("id", "ID", "id"), col("relatedId", "Bog'liq ID", "id", 24), col("date", "Sana", "date"), col("studentCode", "O'quvchi ID", "id"), col("studentName", "F.I.Sh.", "text", 24), col("branch", "Filial", "id"), col("amount", "Summa", "money"), col("reason", "Sabab", "text", 36), col("admin", "Mas'ul", "text", 20)] },
-    { code: "10", name: "10 Davomat", title: "Davomat", totalKeys: ["lessons", "present", "late", "absent", "excused"], rows: s10Rows,
-      columns: [col("studentCode", "O'quvchi ID", "id"), col("studentName", "F.I.Sh.", "text", 24), col("branch", "Filial", "id"), col("enrollmentId", "Yozilish ID", "id"), col("group", "Guruh", "text", 20), col("course", "Kurs", "text", 20), col("lessons", "Darslar", "int"), col("present", "Keldi", "int"), col("late", "Kechikdi", "int"), col("absent", "Kelmadi", "int"), col("excused", "Sababli", "int"), col("rate", "Davomat %", "pct")] },
+    { code: "01", name: tl("01 Umumiy"), title: tl("Umumiy hisobot (filiallar bo'yicha)"), totalKeys: ["activeStudents", "newStudents", "opening", "chargedGross", "discounts", "adjustments", "received", "refunds", "net", "closing", "debt", "overdue", "debtors"], rows: s01Rows,
+      columns: [col("branchCode", tl("Filial kodi"), "id", 10), col("branch", tl("Filial"), "text", 16), col("activeStudents", tl("Faol o'quvchilar"), "int"), col("newStudents", tl("Yangi o'quvchilar"), "int"), col("opening", tl("Boshlang'ich qoldiq"), "money"), col("chargedGross", tl("Hisoblangan (chegirmadan keyin)"), "money"), col("discounts", tl("Chegirmalar"), "money"), col("adjustments", tl("Tuzatishlar"), "money"), col("received", tl("Qabul qilingan"), "money"), col("refunds", tl("Qaytarilgan"), "money"), col("net", tl("Sof tushum"), "money"), col("closing", tl("Yakuniy qoldiq"), "money"), col("debt", tl("Qarz (oy oxiri)"), "money"), col("overdue", tl("Muddati o'tgan qarz"), "money"), col("debtors", tl("Qarzdorlar"), "int"), col("attendance", tl("Davomat %"), "pct")] },
+    { code: "02", name: tl("02 O'quvchilar"), title: tl("O'quvchilar"), totalKeys: ["charged", "paid", "debt", "credit"], rows: s02Rows,
+      columns: [col("studentCode", tl("O'quvchi ID"), "id"), col("studentName", tl("F.I.Sh."), "text", 30), col("phone", tl("Telefon"), "text", 18), col("branch", tl("Filial"), "id"), col("registeredAt", tl("Ro'yxatdan o'tgan"), "date"), col("enrollmentIds", tl("Yozilish ID"), "text", 16), col("courses", tl("Kurslar"), "text", 28), col("charged", tl("Oy hisoblangan"), "money"), col("paid", tl("Oy to'langan"), "money"), col("debt", tl("Qarz"), "money"), col("credit", tl("Avans"), "money"), col("status", tl("Holat"), "text", 16)] },
+    { code: "03", name: tl("03 Yangi o'quvchilar"), title: tl("Yangi ro'yxatdan o'tganlar"), totalKeys: ["fee", "firstPayment"], rows: s03Rows,
+      columns: [col("studentCode", tl("O'quvchi ID"), "id"), col("studentName", tl("F.I.Sh."), "text", 26), col("phone", tl("Telefon"), "text", 18), col("branch", tl("Filial"), "id"), col("registeredAt", tl("Sana"), "date"), col("admin", tl("Administrator"), "text", 20), col("enrollmentIds", tl("Yozilish ID"), "text", 16), col("courses", tl("Kurslar"), "text", 26), col("groups", tl("Guruhlar"), "text", 22), col("fee", tl("Oylik to'lov"), "money"), col("firstPayment", tl("Birinchi to'lov"), "money")] },
+    { code: "04", name: tl("04 Majburiyatlar"), title: tl("Oylik to'lov majburiyatlari"), totalKeys: ["base", "discount", "adjustment", "amount", "paid", "balance"], rows: s04Rows,
+      columns: [col("obligationId", tl("Majburiyat ID"), "id", 24), col("enrollmentId", tl("Yozilish ID"), "id"), col("studentCode", tl("O'quvchi ID"), "id"), col("studentName", tl("F.I.Sh."), "text", 24), col("branch", tl("Filial"), "id"), col("course", tl("Kurs"), "text", 22), col("periodStart", tl("Davr boshi"), "date"), col("periodEnd", tl("Davr oxiri"), "date"), col("dueDate", tl("To'lov sanasi"), "date"), col("deadline", tl("Oxirgi muddat"), "date"), col("base", tl("Narx"), "money"), col("discount", tl("Chegirma"), "money"), col("adjustment", tl("Tuzatish"), "money"), col("amount", tl("To'lanishi kerak"), "money"), col("paid", tl("To'langan"), "money"), col("balance", tl("Qoldiq"), "money"), col("status", tl("Holat"), "text", 18)] },
+    { code: "05", name: tl("05 Tranzaksiyalar"), title: tl("To'lov tranzaksiyalari"), totalKeys: ["amount"], rows: s05Rows,
+      columns: [col("id", tl("Tranzaksiya ID"), "id"), col("receiptNo", tl("Kvitansiya"), "id", 18), col("date", tl("Sana"), "date"), col("studentCode", tl("O'quvchi ID"), "id"), col("studentName", tl("F.I.Sh."), "text", 24), col("branch", tl("Filial"), "id"), col("enrollmentId", tl("Yozilish ID"), "id"), col("course", tl("Kurs"), "text", 20), col("kind", tl("Turi"), "text"), col("method", tl("To'lov usuli"), "text", 22), col("reference", tl("Chek/ref. raqami"), "text", 16), col("amount", tl("Summa"), "money"), col("admin", tl("Administrator"), "text", 20), col("createdAt", tl("Kiritilgan vaqt"), "datetime", 18), col("correctionOf", tl("Tuzatgan to'lov"), "id")] },
+    { code: "06", name: tl("06 Qarzdorlik"), title: tl("Qarzdorlik (oy oxiriga)"), totalKeys: ["debt", "overdue", "unpaid"], rows: s06Rows,
+      columns: [col("studentCode", tl("O'quvchi ID"), "id"), col("studentName", tl("F.I.Sh."), "text", 24), col("phone", tl("Telefon"), "text", 18), col("guardianPhone", tl("Vasiy telefoni"), "text", 18), col("branch", tl("Filial"), "id"), col("debt", tl("Qarz"), "money"), col("overdue", tl("Muddati o'tgan"), "money"), col("oldestMonth", tl("Eng eski oy"), "id"), col("debtStart", tl("Qarz boshlangan"), "date"), col("overdueDays", tl("Kechikish (kun)"), "int"), col("unpaid", tl("To'lanmagan oylar"), "int"), col("status", tl("Holat"), "text", 16)] },
+    { code: "07", name: tl("07 To'lov usullari"), title: tl("To'lov usullari bo'yicha"), totalKeys: ["count", "received", "refunded", "net"], rows: s07Rows,
+      columns: [col("branch", tl("Filial"), "id"), col("method", tl("To'lov usuli"), "text", 26), col("count", tl("Tranzaksiyalar"), "int"), col("received", tl("Qabul qilingan"), "money"), col("refunded", tl("Qaytarilgan"), "money"), col("net", tl("Sof summa"), "money"), col("share", tl("Ulush %"), "pct")] },
+    { code: "08", name: tl("08 Chegirmalar"), title: tl("Chegirmalar"), totalKeys: ["base", "discount"], rows: s08Rows,
+      columns: [col("obligationId", tl("Majburiyat ID"), "id", 24), col("enrollmentId", tl("Yozilish ID"), "id"), col("studentCode", tl("O'quvchi ID"), "id"), col("studentName", tl("F.I.Sh."), "text", 24), col("branch", tl("Filial"), "id"), col("course", tl("Kurs"), "text", 20), col("base", tl("Narx"), "money"), col("kind", tl("Chegirma turi"), "text"), col("value", tl("Qiymati"), "text"), col("discount", tl("Chegirma summasi"), "money"), col("reason", tl("Sabab"), "text", 24)] },
+    { code: "09", name: tl("09 Qaytarish va tuzatish"), title: tl("Qaytarishlar va tuzatishlar"), totalKeys: ["amount"], rows: s09Rows,
+      columns: [col("type", tl("Turi"), "text", 20), col("id", "ID", "id"), col("relatedId", tl("Bog'liq ID"), "id", 24), col("date", tl("Sana"), "date"), col("studentCode", tl("O'quvchi ID"), "id"), col("studentName", tl("F.I.Sh."), "text", 24), col("branch", tl("Filial"), "id"), col("amount", tl("Summa"), "money"), col("reason", tl("Sabab"), "text", 36), col("admin", tl("Mas'ul"), "text", 20)] },
+    { code: "10", name: tl("10 Davomat"), title: tl("Davomat"), totalKeys: ["lessons", "present", "late", "absent", "excused"], rows: s10Rows,
+      columns: [col("studentCode", tl("O'quvchi ID"), "id"), col("studentName", tl("F.I.Sh."), "text", 24), col("branch", tl("Filial"), "id"), col("enrollmentId", tl("Yozilish ID"), "id"), col("group", tl("Guruh"), "text", 20), col("course", tl("Kurs"), "text", 20), col("lessons", tl("Darslar"), "int"), col("present", tl("Keldi"), "int"), col("late", tl("Kechikdi"), "int"), col("absent", tl("Kelmadi"), "int"), col("excused", tl("Sababli"), "int"), col("rate", tl("Davomat %"), "pct")] },
   ];
 
   const t01 = (k: string) => sum(s01Rows, k);
   const check = (id: string, label: string, expected: number, actual: number): ReconciliationCheck => ({ id, label, expected, actual, ok: expected === actual });
   const complete = s05Rows.filter((r) => r.receiptNo && r.method && r.admin && r.studentCode).length;
   const checks = [
-    check("tx-net", "05 Tranzaksiyalar jami = 01 Sof tushum", t01("net"), sum(s05Rows, "amount")),
-    check("methods", "07 To'lov usullari jami = 05 Tranzaksiyalar jami", sum(s05Rows, "amount"), net07),
-    check("charged", "04 Majburiyatlar (narx − chegirma) = 01 Hisoblangan", t01("chargedGross"), sum(s04Rows, "base") - sum(s04Rows, "discount")),
-    check("discounts", "08 Chegirmalar jami = 04 Chegirmalar jami", sum(s04Rows, "discount"), sum(s08Rows, "discount")),
-    check("debts", "06 Qarzdorlik jami = 01 Qarz (oy oxiri)", t01("debt"), sum(s06Rows, "debt")),
-    check("rollforward", "Boshlang'ich + hisoblangan − tuzatishlar − sof tushum = yakuniy qoldiq", t01("closing"), t01("opening") + t01("chargedGross") - t01("adjustments") - t01("net")),
-    check("complete", "Har bir tranzaksiyada kvitansiya, usul va administrator bor", s05Rows.length, complete),
+    check("tx-net", tl("05 Tranzaksiyalar jami = 01 Sof tushum"), t01("net"), sum(s05Rows, "amount")),
+    check("methods", tl("07 To'lov usullari jami = 05 Tranzaksiyalar jami"), sum(s05Rows, "amount"), net07),
+    check("charged", tl("04 Majburiyatlar (narx − chegirma) = 01 Hisoblangan"), t01("chargedGross"), sum(s04Rows, "base") - sum(s04Rows, "discount")),
+    check("discounts", tl("08 Chegirmalar jami = 04 Chegirmalar jami"), sum(s04Rows, "discount"), sum(s08Rows, "discount")),
+    check("debts", tl("06 Qarzdorlik jami = 01 Qarz (oy oxiri)"), t01("debt"), sum(s06Rows, "debt")),
+    check("rollforward", tl("Boshlang'ich + hisoblangan − tuzatishlar − sof tushum = yakuniy qoldiq"), t01("closing"), t01("opening") + t01("chargedGross") - t01("adjustments") - t01("net")),
+    check("complete", tl("Har bir tranzaksiyada kvitansiya, usul va administrator bor"), s05Rows.length, complete),
   ];
   return {
     sheets, checks, checksOk: checks.every((c) => c.ok),

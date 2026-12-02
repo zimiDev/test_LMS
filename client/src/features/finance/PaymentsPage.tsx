@@ -14,6 +14,7 @@ import { exportXlsx } from "@/lib/exportXlsx";
 import { useBranches, usePaymentMethods } from "@/features/shared/refs";
 import { CorrectDialog, PaymentDialog, Receipt, VoidDialog, printReceipt } from "./components";
 
+import { tl } from "@/lib/i18n";
 type Period = "today" | "week" | "month" | "custom";
 const monthStart = () => `${todayIso().slice(0, 8)}01`;
 function range(p: Period, from: string, to: string) {
@@ -38,47 +39,47 @@ export default function PaymentsPage() {
   const open = current ?? detail.data ?? null;
 
   const columns: Column<PaymentRow>[] = [
-    { key: "d", header: "Sana", cell: (p) => <span className="num whitespace-nowrap">{fmt.date(p.date)}</span>, sortValue: (p) => p.date + p.createdAt },
-    { key: "s", header: "O'quvchi", cell: (p) => <span><Link href={`/students/${p.studentId}`} className="font-semibold hover:text-primary hover:underline">{p.studentName}</Link><span className="block text-xs text-muted-foreground">{p.studentCode}{multiBranch && ` · ${p.branchName}`}</span></span>, sortValue: (p) => p.studentName },
-    { key: "c", header: "Kurs", cell: (p) => <span className="text-[13px]">{p.courseName}</span> },
-    { key: "m", header: "Usul", cell: (p) => <span className="text-[13px]">{p.methodName}</span> },
-    { key: "a", header: "Summa", align: "right", cell: (p) => <span className={p.status === "voided" ? "text-muted-foreground line-through" : ""}><Money value={p.kind === "refund" ? -p.amount : p.amount} tone={p.kind === "refund" ? "debt" : undefined} /></span>, sortValue: (p) => p.amount },
-    { key: "r", header: "Kvitansiya", cell: (p) => <span className="num text-xs text-muted-foreground">{p.receiptNo}</span> },
-    { key: "st", header: "Holat", cell: (p) => p.status === "voided" ? <Badge variant="secondary">Bekor qilingan</Badge> : p.kind === "refund" ? <Badge variant="warning">Qaytarish</Badge> : p.correctionOf ? <Badge variant="default">Tuzatilgan</Badge> : <Badge variant="success">Qabul qilingan</Badge> },
-    { key: "u", header: "Administrator", cell: (p) => <span className="text-[13px] text-muted-foreground">{p.createdByName}</span> },
+    { key: "d", header: tl("Sana"), cell: (p) => <span className="num whitespace-nowrap">{fmt.date(p.date)}</span>, sortValue: (p) => p.date + p.createdAt },
+    { key: "s", header: tl("O'quvchi"), cell: (p) => <span><Link href={`/students/${p.studentId}`} className="font-semibold hover:text-primary hover:underline">{p.studentName}</Link><span className="block text-xs text-muted-foreground">{p.studentCode}{multiBranch && ` · ${p.branchName}`}</span></span>, sortValue: (p) => p.studentName },
+    { key: "c", header: tl("Kurs"), cell: (p) => <span className="text-[13px]">{p.courseName}</span> },
+    { key: "m", header: tl("Usul"), cell: (p) => <span className="text-[13px]">{p.methodName}</span> },
+    { key: "a", header: tl("Summa"), align: "right", cell: (p) => <span className={p.status === "voided" ? "text-muted-foreground line-through" : ""}><Money value={p.kind === "refund" ? -p.amount : p.amount} tone={p.kind === "refund" ? "debt" : undefined} /></span>, sortValue: (p) => p.amount },
+    { key: "r", header: tl("Kvitansiya"), cell: (p) => <span className="num text-xs text-muted-foreground">{p.receiptNo}</span> },
+    { key: "st", header: tl("Holat"), cell: (p) => p.status === "voided" ? <Badge variant="secondary">{tl("Bekor qilingan")}</Badge> : p.kind === "refund" ? <Badge variant="warning">{tl("Qaytarish")}</Badge> : p.correctionOf ? <Badge variant="default">{tl("Tuzatilgan")}</Badge> : <Badge variant="success">{tl("Qabul qilingan")}</Badge> },
+    { key: "u", header: tl("Administrator"), cell: (p) => <span className="text-[13px] text-muted-foreground">{p.createdByName}</span> },
   ];
   const exportRows = async () => {
     const all = await api.finance.payments({ ...query, page: 1, pageSize: 500 });
-    exportXlsx([["Tranzaksiya ID", "Kvitansiya", "Sana", "O'quvchi ID", "O'quvchi", "Filial", "Kurs", "Usul", "Ref.", "Turi", "Summa", "Holat", "Administrator"],
-      ...all.items.map((p) => [p.id, p.receiptNo, fmt.date(p.date), p.studentCode, p.studentName, p.branchName, p.courseName, p.methodName, p.reference, p.kind === "refund" ? "Qaytarish" : "To'lov", p.kind === "refund" ? -p.amount : p.amount, p.status === "voided" ? "Bekor qilingan" : "Faol", p.createdByName])], `tolovlar-${from}-${to}.xlsx`);
+    exportXlsx([[tl("Tranzaksiya ID"), tl("Kvitansiya"), tl("Sana"), tl("O'quvchi ID"), tl("O'quvchi"), tl("Filial"), tl("Kurs"), tl("Usul"), tl("Ref."), tl("Turi"), tl("Summa"), tl("Holat"), tl("Administrator")],
+      ...all.items.map((p) => [p.id, p.receiptNo, fmt.date(p.date), p.studentCode, p.studentName, p.branchName, p.courseName, p.methodName, p.reference, p.kind === "refund" ? tl("Qaytarish") : tl("To'lov"), p.kind === "refund" ? -p.amount : p.amount, p.status === "voided" ? tl("Bekor qilingan") : tl("Faol"), p.createdByName])], `tolovlar-${from}-${to}.xlsx`);
   };
 
   return (
     <Page>
-      <PageHeader title="To'lovlar" subtitle={list.data ? <span>{list.data.count} ta to'lov · jami <b className="num text-foreground">{fmt.money(list.data.sum)}</b> · {fmt.date(from)} – {fmt.date(to)}</span> : "Yuklanmoqda"}
-        actions={<><Button variant="outline" onClick={exportRows}><Download />Excel</Button>{can("payments.write") && <Button onClick={() => set({ new: "1" })}><Plus />To'lov qabul qilish</Button>}</>} />
+      <PageHeader title={tl("To'lovlar")} subtitle={list.data ? <span>{list.data.count}{" "}{tl("ta to'lov · jami")}{" "}<b className="num text-foreground">{fmt.money(list.data.sum)}</b> · {fmt.date(from)} – {fmt.date(to)}</span> : tl("Yuklanmoqda")}
+        actions={<><Button variant="outline" onClick={exportRows}><Download />{tl("Excel")}</Button>{can("payments.write") && <Button onClick={() => set({ new: "1" })}><Plus />{tl("To'lov qabul qilish")}</Button>}</>} />
       <Toolbar>
-        <SearchInput value={s.q} onChange={(v) => set({ q: v, page: "1" })} placeholder="O'quvchi, ID yoki kvitansiya" />
-        <Segmented<Period> label="Davr" value={s.period as Period} onChange={(v) => set({ period: v, page: "1" })} options={[{ value: "today", label: "Bugun" }, { value: "week", label: "7 kun" }, { value: "month", label: "Shu oy" }, { value: "custom", label: "Tanlash" }]} />
-        {s.period === "custom" && <span className="flex items-center gap-1.5"><Input type="date" aria-label="Boshlanish sanasi" className="h-9 w-[150px]" value={s.from} onChange={(e) => set({ from: e.target.value, page: "1" })} /><span aria-hidden>–</span><Input type="date" aria-label="Tugash sanasi" className="h-9 w-[150px]" value={s.to} onChange={(e) => set({ to: e.target.value, page: "1" })} /></span>}
-        {multiBranch && <FilterSelect label="Filial" value={s.branch} onChange={(v) => set({ branch: v, page: "1" })} allLabel="Barcha filiallar" options={branches.map((b) => ({ value: b.id, label: b.name }))} />}
-        <FilterSelect label="To'lov usuli" value={s.method} onChange={(v) => set({ method: v, page: "1" })} allLabel="Barcha usullar" options={methods.map((m) => ({ value: m.id, label: m.name }))} />
-        <FilterSelect label="Turi" value={s.kind} onChange={(v) => set({ kind: v, page: "1" })} allLabel="To'lov va qaytarish" options={[{ value: "payment", label: "Faqat to'lovlar" }, { value: "refund", label: "Faqat qaytarishlar" }]} />
-        <FilterSelect label="Holat" value={s.status} onChange={(v) => set({ status: v || "all", page: "1" })} options={[{ value: "active", label: "Faol yozuvlar" }, { value: "voided", label: "Bekor qilinganlar" }, { value: "all", label: "Hammasi" }]} />
+        <SearchInput value={s.q} onChange={(v) => set({ q: v, page: "1" })} placeholder={tl("O'quvchi, ID yoki kvitansiya")} />
+        <Segmented<Period> label={tl("Davr")} value={s.period as Period} onChange={(v) => set({ period: v, page: "1" })} options={[{ value: "today", label: tl("Bugun") }, { value: "week", label: tl("7 kun") }, { value: "month", label: tl("Shu oy") }, { value: "custom", label: tl("Tanlash") }]} />
+        {s.period === "custom" && <span className="flex items-center gap-1.5"><Input type="date" aria-label={tl("Boshlanish sanasi")} className="h-9 w-[150px]" value={s.from} onChange={(e) => set({ from: e.target.value, page: "1" })} /><span aria-hidden>–</span><Input type="date" aria-label={tl("Tugash sanasi")} className="h-9 w-[150px]" value={s.to} onChange={(e) => set({ to: e.target.value, page: "1" })} /></span>}
+        {multiBranch && <FilterSelect label={tl("Filial")} value={s.branch} onChange={(v) => set({ branch: v, page: "1" })} allLabel={tl("Barcha filiallar")} options={branches.map((b) => ({ value: b.id, label: b.name }))} />}
+        <FilterSelect label={tl("To'lov usuli")} value={s.method} onChange={(v) => set({ method: v, page: "1" })} allLabel={tl("Barcha usullar")} options={methods.map((m) => ({ value: m.id, label: m.name }))} />
+        <FilterSelect label={tl("Turi")} value={s.kind} onChange={(v) => set({ kind: v, page: "1" })} allLabel={tl("To'lov va qaytarish")} options={[{ value: "payment", label: tl("Faqat to'lovlar") }, { value: "refund", label: tl("Faqat qaytarishlar") }]} />
+        <FilterSelect label={tl("Holat")} value={s.status} onChange={(v) => set({ status: v || "all", page: "1" })} options={[{ value: "active", label: tl("Faol yozuvlar") }, { value: "voided", label: tl("Bekor qilinganlar") }, { value: "all", label: tl("Hammasi") }]} />
       </Toolbar>
       <Panel>
-        <DataTable caption="To'lovlar" columns={columns} rows={list.data?.items} loading={list.isLoading} error={list.error} onRetry={() => list.refetch()} rowKey={(p) => p.id}
+        <DataTable caption={tl("To'lovlar")} columns={columns} rows={list.data?.items} loading={list.isLoading} error={list.error} onRetry={() => list.refetch()} rowKey={(p) => p.id}
           onRowClick={(p) => set({ id: p.id })} selectedKey={s.id || null}
           server={list.data ? { total: list.data.total, page: list.data.page, pageSize: list.data.pageSize, onPage: (p) => set({ page: String(p) }) } : undefined} />
       </Panel>
-      <Drawer open={!!s.id} onClose={() => set({ id: "" })} title="To'lov" description={open ? `${open.receiptNo} · ${open.id}` : undefined}
+      <Drawer open={!!s.id} onClose={() => set({ id: "" })} title={tl("To'lov")} description={open ? `${open.receiptNo} · ${open.id}` : undefined}
         footer={open && <>
-          {can("payments.correct") && open.status === "active" && <><Button variant="ghost" className="text-destructive" onClick={() => setVoiding(open)}>Bekor qilish</Button><Button variant="outline" onClick={() => setCorrecting(open)}><RotateCcw />Tuzatish</Button></>}
-          <Button onClick={printReceipt}><Printer />Chek</Button></>}>
+          {can("payments.correct") && open.status === "active" && <><Button variant="ghost" className="text-destructive" onClick={() => setVoiding(open)}>{tl("Bekor qilish")}</Button><Button variant="outline" onClick={() => setCorrecting(open)}><RotateCcw />{tl("Tuzatish")}</Button></>}
+          <Button onClick={printReceipt}><Printer />{tl("Chek")}</Button></>}>
         {open ? <div className="flex flex-col gap-3">
           <Receipt p={open} />
-          {open.correctionOf && <p className="text-[13px] text-muted-foreground">Bu yozuv <b className="num">{open.correctionOf}</b> to'lovini tuzatgan.</p>}
-          {open.status === "voided" && <p className="text-[13px] text-muted-foreground">Bekor qildi: {open.voidedByName}, {open.voidedAt && fmt.dateTime(open.voidedAt)}{open.correctedBy && <> · o'rniga <button type="button" className="num font-semibold text-primary underline" onClick={() => set({ id: open.correctedBy! })}>{open.correctedBy}</button></>}</p>}
+          {open.correctionOf && <p className="text-[13px] text-muted-foreground">{tl("Bu yozuv")}{" "}<b className="num">{open.correctionOf}</b>{" "}{tl("to'lovini tuzatgan.")}</p>}
+          {open.status === "voided" && <p className="text-[13px] text-muted-foreground">{tl("Bekor qildi:")}{" "}{open.voidedByName}, {open.voidedAt && fmt.dateTime(open.voidedAt)}{open.correctedBy && <>{" "}{tl("· o'rniga")}{" "}<button type="button" className="num font-semibold text-primary underline" onClick={() => set({ id: open.correctedBy! })}>{open.correctedBy}</button></>}</p>}
         </div> : null}
       </Drawer>
       {can("payments.write") && <PaymentDialog open={s.new === "1"} onClose={() => set({ new: "" })} />}

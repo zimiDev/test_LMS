@@ -6,6 +6,7 @@ import { queryClient } from "@/api/hooks";
 import { clearAuthCookies, getTokenFromCookie, setAuthCookies } from "@/lib/cookieUtils";
 import type { Permission, Role } from "./permissions";
 
+import { tl } from "@/lib/i18n";
 type AuthState = {
   /** undefined while the stored session is being checked. */
   session: Session | null | undefined;
@@ -54,13 +55,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
 export function useAuth() {
   const ctx = useContext(AuthContext);
-  if (!ctx) throw new Error("useAuth must be used inside AuthProvider");
+  if (!ctx) throw new Error(tl("useAuth must be used inside AuthProvider"));
   return ctx;
 }
 
 /** Signed-in session; only call below the authenticated shell. */
 export function useSession() {
   const { session } = useAuth();
-  if (!session) throw new Error("No session");
+  if (!session) throw new Error(tl("No session"));
   return session;
 }

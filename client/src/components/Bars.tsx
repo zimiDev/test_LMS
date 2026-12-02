@@ -3,6 +3,7 @@ import type { Series } from "@/api/contracts";
 import { Segmented } from "@/components/kit";
 import { cn } from "@/lib/utils";
 
+import { tl } from "@/lib/i18n";
 function niceMax(v: number) {
   if (v <= 5) return 5;
   const pow = 10 ** Math.floor(Math.log10(v));
@@ -16,7 +17,7 @@ function niceMax(v: number) {
  * an accessible table view. The panel title says what is measured; `period`
  * says which time span.
  */
-export function Bars({ data, unit = "", yLabel, period, label, compareLabel = "oldingi davrga nisbatan" }: {
+export function Bars({ data, unit = "", yLabel, period, label, compareLabel = tl("oldingi davrga nisbatan") }: {
   data: Series[]; unit?: string; yLabel: string; period: string; label: string; compareLabel?: string;
 }) {
   const [mode, setMode] = useState<"chart" | "table">("chart");
@@ -34,11 +35,11 @@ export function Bars({ data, unit = "", yLabel, period, label, compareLabel = "o
           {last && <p className="text-[13px]"><b className="num text-base">{fmt(last.value)}</b> — {last.detail ?? last.label}
             {delta !== null && <span className={cn("ml-1.5 font-semibold", delta > 0 ? "text-success" : delta < 0 ? "text-destructive" : "text-muted-foreground")}>{delta > 0 ? "▲ +" : delta < 0 ? "▼ " : ""}{fmt(delta)} {compareLabel}</span>}</p>}
         </div>
-        <Segmented label="Ko'rinish" value={mode} onChange={setMode} options={[{ value: "chart", label: "Grafik" }, { value: "table", label: "Jadval" }]} />
+        <Segmented label={tl("Ko'rinish")} value={mode} onChange={setMode} options={[{ value: "chart", label: tl("Grafik") }, { value: "table", label: tl("Jadval") }]} />
       </div>
       {mode === "table" ? (
         <table className="w-full text-[13px]"><caption className="sr-only">{label}, {period}</caption>
-          <thead><tr className="text-left text-xs text-muted-foreground"><th className="py-1.5 font-semibold">Davr</th><th className="py-1.5 text-right font-semibold">{yLabel}</th></tr></thead>
+          <thead><tr className="text-left text-xs text-muted-foreground"><th className="py-1.5 font-semibold">{tl("Davr")}</th><th className="py-1.5 text-right font-semibold">{yLabel}</th></tr></thead>
           <tbody>{data.map((d) => <tr key={d.label} className="border-t"><td className="py-1.5">{d.detail ?? d.label}</td><td className="num py-1.5 text-right font-semibold">{fmt(d.value)}</td></tr>)}</tbody>
         </table>
       ) : (

@@ -1,6 +1,6 @@
 # Implementation and verification checklist
 
-Last full verification: **2026-12-02**: pilot simplification (v2.2) + clickable attendance history. **Mock API only**: there is no backend yet, so every result below is against the in-browser mock (`client/src/mock`). The HTTP adapter and the FastAPI backend are unverified.
+Last full verification: **2026-12-02**: pilot simplification (v2.2) + clickable attendance history + timetable series (weekly / one-time, scoped edits, keyboard and touch) + Uzbek/Russian interface. **Mock API only**: there is no backend yet, so every result below is against the in-browser mock (`client/src/mock`). The HTTP adapter and the FastAPI backend are unverified.
 How: `npm test` · `npm run check` · `npm run build` · `node scripts/ui-check.mjs <dir>` (Playwright + Microsoft Edge, all five roles, desktop 1440 / tablet 768 / phone 360).
 
 Legend: ✅ verified · ⚠️ verified with a known limitation · ⏳ needs the real backend
@@ -9,7 +9,7 @@ Legend: ✅ verified · ⚠️ verified with a known limitation · ⏳ needs the
 
 | Check | Result |
 | --- | --- |
-| Unit + contract tests | ✅ 65/65 (billing engine 17, API workflows 48) |
+| Unit + contract tests | ✅ 69/69 (billing engine 17, API workflows 52) |
 | TypeScript | ✅ no errors |
 | Production build | ✅ static `dist/public`; exceljs loads only on Excel export |
 | Browser workflows | ✅ 19/19 (full run + quick re-run after fixes) |
@@ -35,6 +35,9 @@ Legend: ✅ verified · ⚠️ verified with a known limitation · ⏳ needs the
 | Teacher save failure keeps marks; *Qayta saqlash* succeeds | Teacher · desktop | ✅ |
 | Recurring weekly form without dates or week navigation, group teacher, live conflict box; one-off mode has a date; room availability under the calendar | Admin · desktop | ✅ |
 | Classroom calendar hover-create; timetable drag-and-drop | Admin · desktop | ✅ |
+| Language switch (login + header), kept across reload/sign-in/sign-out; switching inside open forms and dialogs keeps values | All roles · desktop | ✅ |
+| Every screen in Russian: no untranslated interface text, no missing keys, no raw placeholders, no clipped Russian labels | 5 roles · desktop / tablet / phone | ✅ |
+| Timetable: card → details; click/tap/keyboard free slot → form with weekday + time; weekly and one-time; edit "this and following weeks"; drag move asks scope; conflict offers free rooms/teachers | Admin · desktop (mouse, keyboard) · phone 360 (touch, agenda) | ✅ |
 | Reports: manager sees no money sections; attendance by branch with drill-down; director Excel repeats period + branch; expenses = missing source | Manager, Director | ✅ |
 | Attendance history: click any cell or press Enter on a row → read-only record modal (stable id `lessonId:studentId`) | Student · phone, Director · desktop | ✅ |
 | Course with price; monthly report → Excel (10 sheets) | Director · desktop | ✅ |

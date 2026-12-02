@@ -13,6 +13,7 @@ import { useBranches, useCourses, useGroups } from "@/features/shared/refs";
 import { PaymentDialog } from "@/features/finance/components";
 import { RegisterDrawer } from "./RegisterDrawer";
 
+import { tl } from "@/lib/i18n";
 type Filter = "all" | "new" | "debtors" | "risk" | "frozen";
 
 export default function StudentsPage() {
@@ -32,39 +33,39 @@ export default function StudentsPage() {
   const list = useApi(["students", query], () => api.students.list(query), { placeholderData: keepPreviousData });
 
   const columns: Column<StudentRow>[] = [
-    { key: "name", header: "O'quvchi", cell: (s) => <span className="flex items-center gap-2.5"><Avatar name={fmt.name(s)} /><span><Link href={`/students/${s.id}`} onClick={(e) => e.stopPropagation()} className="font-semibold hover:text-primary hover:underline">{fmt.name(s)}</Link><span className="block text-xs text-muted-foreground">{s.code}{multiBranch && ` · ${branches.find((b) => b.id === s.branchId)?.name ?? ""}`}</span></span></span> },
-    { key: "phone", header: "Telefon", cell: (s) => <span className="num text-muted-foreground">{s.phone}</span> },
-    { key: "groups", header: "Guruhlar", cell: (s) => s.groupNames.join(", ") || <span className="text-muted-foreground">Guruhsiz</span> },
-    ...(attendance ? [{ key: "att", header: "Davomat", cell: (s: StudentRow) => <RateBadge value={s.attendanceRate} /> }] : []),
+    { key: "name", header: tl("O'quvchi"), cell: (s) => <span className="flex items-center gap-2.5"><Avatar name={fmt.name(s)} /><span><Link href={`/students/${s.id}`} onClick={(e) => e.stopPropagation()} className="font-semibold hover:text-primary hover:underline">{fmt.name(s)}</Link><span className="block text-xs text-muted-foreground">{s.code}{multiBranch && ` · ${branches.find((b) => b.id === s.branchId)?.name ?? ""}`}</span></span></span> },
+    { key: "phone", header: tl("Telefon"), cell: (s) => <span className="num text-muted-foreground">{s.phone}</span> },
+    { key: "groups", header: tl("Guruhlar"), cell: (s) => s.groupNames.join(", ") || <span className="text-muted-foreground">{tl("Guruhsiz")}</span> },
+    ...(attendance ? [{ key: "att", header: tl("Davomat"), cell: (s: StudentRow) => <RateBadge value={s.attendanceRate} /> }] : []),
     ...(money ? [
-      { key: "pay", header: "To'lov holati", cell: (s: StudentRow) => s.account ? <button type="button" onClick={(e) => { e.stopPropagation(); navigate(`/students/${s.id}?tab=money`); }} className="flex flex-col items-start gap-0.5 text-left"><MoneyBadge kind="account" value={s.account.status} />{s.account.debt > 0 && <Money value={s.account.debt} tone="debt" className="text-xs" />}</button> : null },
-      { key: "act", header: <span className="sr-only">Amal</span>, align: "right" as const, cell: (s: StudentRow) => can("payments.write") ? <Button size="sm" variant="outline" onClick={(e) => { e.stopPropagation(); setPaying(s.id); }}><Wallet />To'lov</Button> : null },
+      { key: "pay", header: tl("To'lov holati"), cell: (s: StudentRow) => s.account ? <button type="button" onClick={(e) => { e.stopPropagation(); navigate(`/students/${s.id}?tab=money`); }} className="flex flex-col items-start gap-0.5 text-left"><MoneyBadge kind="account" value={s.account.status} />{s.account.debt > 0 && <Money value={s.account.debt} tone="debt" className="text-xs" />}</button> : null },
+      { key: "act", header: <span className="sr-only">{tl("Amal")}</span>, align: "right" as const, cell: (s: StudentRow) => can("payments.write") ? <Button size="sm" variant="outline" onClick={(e) => { e.stopPropagation(); setPaying(s.id); }}><Wallet />{tl("To'lov")}</Button> : null },
     ] : [
-      { key: "reg", header: "Ro'yxatdan o'tgan", cell: (s: StudentRow) => <span className="num text-muted-foreground">{fmt.date(s.registeredAt)}</span> },
+      { key: "reg", header: tl("Ro'yxatdan o'tgan"), cell: (s: StudentRow) => <span className="num text-muted-foreground">{fmt.date(s.registeredAt)}</span> },
     ]),
   ];
 
   const exportRows = async () => {
     const all = await api.students.list({ ...query, page: 1, pageSize: 500 });
-    exportXlsx([["ID", "Familiya", "Ism", "Telefon", "Guruhlar", ...(attendance ? ["Davomat %"] : []), ...(money ? ["Qarz", "Muddati o'tgan", "Avans"] : [])],
+    exportXlsx([["ID", tl("Familiya"), tl("Ism"), tl("Telefon"), tl("Guruhlar"), ...(attendance ? [tl("Davomat %")] : []), ...(money ? [tl("Qarz"), tl("Muddati o'tgan"), tl("Avans")] : [])],
       ...all.items.map((s) => [s.code, s.lastName, s.firstName, s.phone, s.groupNames.join(", "), ...(attendance ? [s.attendanceRate] : []), ...(money && s.account ? [s.account.debt, s.account.overdue, s.account.credit] : [])])], "oquvchilar.xlsx");
   };
-  const filters: { value: Filter; label: string }[] = [{ value: "all", label: "Hammasi" }, { value: "new", label: "Yangi" }, ...(money ? [{ value: "debtors" as Filter, label: "Qarzdorlar" }] : []), ...(attendance ? [{ value: "risk" as Filter, label: "Davomati past" }] : []), { value: "frozen", label: "Muzlatilgan" }];
+  const filters: { value: Filter; label: string }[] = [{ value: "all", label: tl("Hammasi") }, { value: "new", label: tl("Yangi") }, ...(money ? [{ value: "debtors" as Filter, label: tl("Qarzdorlar") }] : []), ...(attendance ? [{ value: "risk" as Filter, label: tl("Davomati past") }] : []), { value: "frozen", label: tl("Muzlatilgan") }];
 
   return (
     <Page>
-      <PageHeader title="O'quvchilar" subtitle={list.data ? `${list.data.total} ta topildi` : "Yuklanmoqda"}
-        actions={<><Button variant="outline" onClick={exportRows}><Download />Excel</Button>{can("students.write") && <Button onClick={() => setState({ new: "1" })}><UserPlus />Yangi o'quvchi</Button>}</>} />
+      <PageHeader title={tl("O'quvchilar")} subtitle={list.data ? tl("{0} ta topildi", list.data.total) : tl("Yuklanmoqda")}
+        actions={<><Button variant="outline" onClick={exportRows}><Download />{tl("Excel")}</Button>{can("students.write") && <Button onClick={() => setState({ new: "1" })}><UserPlus />{tl("Yangi o'quvchi")}</Button>}</>} />
       <Toolbar>
-        <SearchInput value={state.q} onChange={(v) => setState({ q: v, page: "1" })} placeholder="Ism, telefon yoki ID" />
-        {multiBranch && <FilterSelect label="Filial" value={state.branch} onChange={(v) => setState({ branch: v, group: "", page: "1" })} allLabel="Barcha filiallar" options={branches.map((b) => ({ value: b.id, label: b.name }))} />}
-        <FilterSelect label="Kurs" value={state.course} onChange={(v) => setState({ course: v, page: "1" })} allLabel="Barcha kurslar" options={courses.map((c) => ({ value: c.id, label: c.name }))} />
-        <FilterSelect label="Guruh" value={state.group} onChange={(v) => setState({ group: v, page: "1" })} allLabel="Barcha guruhlar" options={groups.map((g) => ({ value: g.id, label: g.name }))} />
-        <Segmented<Filter> label="Holat" value={state.filter as Filter} onChange={(v) => setState({ filter: v, page: "1" })} options={filters} />
-        {state.filter === "all" && <FilterSelect label="Tartib" value={state.sort} onChange={(v) => setState({ sort: v || "name" })} options={[{ value: "name", label: "Ism bo'yicha" }, { value: "registered", label: "Yangi qo'shilganlar" }, ...(attendance ? [{ value: "attendance", label: "Davomati past" }] : []), ...(money ? [{ value: "debt", label: "Qarzi katta" }] : [])]} />}
+        <SearchInput value={state.q} onChange={(v) => setState({ q: v, page: "1" })} placeholder={tl("Ism, telefon yoki ID")} />
+        {multiBranch && <FilterSelect label={tl("Filial")} value={state.branch} onChange={(v) => setState({ branch: v, group: "", page: "1" })} allLabel={tl("Barcha filiallar")} options={branches.map((b) => ({ value: b.id, label: b.name }))} />}
+        <FilterSelect label={tl("Kurs")} value={state.course} onChange={(v) => setState({ course: v, page: "1" })} allLabel={tl("Barcha kurslar")} options={courses.map((c) => ({ value: c.id, label: c.name }))} />
+        <FilterSelect label={tl("Guruh")} value={state.group} onChange={(v) => setState({ group: v, page: "1" })} allLabel={tl("Barcha guruhlar")} options={groups.map((g) => ({ value: g.id, label: g.name }))} />
+        <Segmented<Filter> label={tl("Holat")} value={state.filter as Filter} onChange={(v) => setState({ filter: v, page: "1" })} options={filters} />
+        {state.filter === "all" && <FilterSelect label={tl("Tartib")} value={state.sort} onChange={(v) => setState({ sort: v || "name" })} options={[{ value: "name", label: tl("Ism bo'yicha") }, { value: "registered", label: tl("Yangi qo'shilganlar") }, ...(attendance ? [{ value: "attendance", label: tl("Davomati past") }] : []), ...(money ? [{ value: "debt", label: tl("Qarzi katta") }] : [])]} />}
       </Toolbar>
       <Panel>
-        <DataTable caption="O'quvchilar ro'yxati" columns={columns} rows={list.data?.items} loading={list.isLoading} error={list.error} onRetry={() => list.refetch()}
+        <DataTable caption={tl("O'quvchilar ro'yxati")} columns={columns} rows={list.data?.items} loading={list.isLoading} error={list.error} onRetry={() => list.refetch()}
           rowKey={(s) => s.id} onRowClick={(s) => navigate(`/students/${s.id}`)}
           server={list.data ? { total: list.data.total, page: list.data.page, pageSize: list.data.pageSize, onPage: (p) => setState({ page: String(p) }) } : undefined} />
       </Panel>

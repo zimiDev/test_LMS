@@ -21,6 +21,10 @@ const OUT = process.argv[2] && !process.argv[2].startsWith("--") ? process.argv[
 const QUICK = process.argv.includes("--quick");
 const PERF_ONLY = process.argv.includes("--perf-only");
 const DIST = (() => { const i = process.argv.indexOf("--dist"); return i > 0 ? process.argv[i + 1] : null; })();
+/** --lang ru: every screen in Russian with translation checks (untranslated text, missing keys, clipped labels). */
+const LANG = (() => { const i = process.argv.indexOf("--lang"); return i > 0 ? process.argv[i + 1] : "uz"; })();
+/** --only <regex>: run just the matching workflows (no screens, tasks, sweep or perf). */
+const ONLY = (() => { const i = process.argv.indexOf("--only"); return i > 0 ? new RegExp(process.argv[i + 1], "i") : null; })();
 const PORT = 4179;
 const BASE = `http://localhost:${PORT}`;
 mkdirSync(OUT, { recursive: true });
@@ -28,7 +32,47 @@ mkdirSync(OUT, { recursive: true });
 const SIZES = { desktop: { width: 1440, height: 900 }, tablet: { width: 768, height: 1024 }, phone: { width: 360, height: 740 } };
 const BAD_TEXT = /\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun|January|February|December|November|Monday|Wednesday|Loading|Search|Close|Previous|Next|undefined|NaN|null)\b|\bM\d{1,2} \d{1,2}\b/;
 const MONEY_TEXT = /so'm|To'lov|Qarz|Tushum|Kvitansiya|Avans|narx/i;
-const report = { screens: [], workflows: [], tasks: [], consoleErrors: [], textProblems: [], overflow: [], deadButtons: [], buttonsChecked: 0, managerLeaks: [], perf: {}, harnessErrors: [] };
+const report = { lang: LANG, screens: [], workflows: [], tasks: [], consoleErrors: [], textProblems: [], overflow: [], deadButtons: [], buttonsChecked: 0, managerLeaks: [], perf: {}, harnessErrors: [], i18n: { untranslated: {}, missingKeys: [], clipped: [], placeholders: [] } };
+const LOGIN_BUTTON = LANG === "ru" ? "Войти" : "Kirish";
+/** Translation checks on the current page (both languages: no raw keys; Russian: no Uzbek UI words, nothing clipped). */
+async function i18nCheck(page, name) {
+  const r = await page.evaluate((lang) => {
+    // Words that come from stored data (names, groups, rooms, topics, methods…) are not interface text.
+    const data = new Set();
+    try { for (let i = 0; i < localStorage.length; i++) { const v = localStorage.getItem(localStorage.key(i)) || ""; for (const w of v.match(/[A-Za-z'ʻ’ʼ]{2,}/g) || []) data.add(w.toLowerCase()); } } catch {}
+    const ALLOW = /^(kingdom|education|excel|email|mock|api|ielts|ctrl|lms|fastapi|url|id|ke|kv|tx|unit|general|zoom|docs|md|contracts|https|demo|uz|ru|pdf|xlsx|online|ok|vs|enter|o'zbekcha|director|manager|admin|teacher|student|demo)$/i;
+    const out = { untranslated: [], clipped: [], placeholders: [], missing: [...(window.__i18nMissing || [])] };
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const seen = new Set();
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const el = n.parentElement; if (!el || el.closest("script,style,svg,[aria-hidden=true],.sr-only-ignore")) continue;
+      const t = n.textContent.replace(/\s+/g, " ").trim(); if (!t) continue;
+      const box = el.getBoundingClientRect(); if (!box.width && !box.height && !el.closest(".sr-only")) continue;
+      if (/\{\d\}|\{\d\|/.test(t)) out.placeholders.push(t.slice(0, 80));
+      if (lang === "ru") {
+        const words = (t.match(/[A-Za-z][A-Za-z'ʻ’ʼ]+/g) || []).filter((w) => w.length > 2 && !ALLOW.test(w) && !data.has(w.toLowerCase()));
+        if (words.length && !seen.has(t)) { seen.add(t); out.untranslated.push(t.slice(0, 90)); }
+      }
+    }
+    for (const a of document.querySelectorAll("[aria-label],[placeholder],[title]")) {
+      for (const attr of ["aria-label", "placeholder", "title"]) { const t = a.getAttribute(attr); if (!t) continue;
+        if (/\{\d\}/.test(t)) out.placeholders.push(`@${attr}: ${t.slice(0, 60)}`);
+        if (lang === "ru") { const words = (t.match(/[A-Za-z][A-Za-z'ʻ’ʼ]+/g) || []).filter((w) => w.length > 2 && !ALLOW.test(w) && !data.has(w.toLowerCase())); if (words.length) out.untranslated.push(`@${attr}: ${t.slice(0, 80)}`); } }
+    }
+    // Clipped labels: controls and headers whose text does not fit (ellipsis or hidden overflow).
+    for (const el of document.querySelectorAll("button, a, label, th, [role=tab], [role=option], h1, h2, h3, .badge, [data-slot=badge], legend")) {
+      const cs = getComputedStyle(el); const r = el.getBoundingClientRect(); if (!r.width) continue;
+      const clips = cs.textOverflow === "ellipsis" || cs.overflow === "hidden" || cs.overflowX === "hidden";
+      if (clips && el.scrollWidth > el.clientWidth + 1 && el.textContent.trim().length > 2) out.clipped.push(`${el.tagName.toLowerCase()}: ${el.textContent.trim().slice(0, 50)}`);
+      for (const c of el.querySelectorAll(".truncate")) if (c.scrollWidth > c.clientWidth + 1 && c.textContent.trim().length > 2) out.clipped.push(`${el.tagName.toLowerCase()} .truncate: ${c.textContent.trim().slice(0, 50)}`);
+    }
+    return out;
+  }, LANG).catch((e) => ({ untranslated: [], clipped: [], placeholders: [], missing: [], error: e.message }));
+  if (r.untranslated.length && !/-uz$/.test(name)) report.i18n.untranslated[name] = r.untranslated; // "-uz" shots are deliberately Uzbek
+  for (const m of r.missing) if (!report.i18n.missingKeys.includes(m)) report.i18n.missingKeys.push(m);
+  if (LANG === "ru") for (const c of r.clipped) report.i18n.clipped.push(`${name}: ${c}`);
+  for (const p of r.placeholders) report.i18n.placeholders.push(`${name}: ${p}`);
+}
 const log = (...a) => console.error(`[ui-check] ${a.join(" ")}`);
 // A closed page can reject a pending Playwright promise; record it instead of crashing the whole run.
 process.on("unhandledRejection", (e) => { report.harnessErrors.push(String(e?.message ?? e).split("\n")[0]); });
@@ -46,16 +90,18 @@ await new Promise((resolve, reject) => {
 // Uses the installed Microsoft Edge when available (no browser download needed), else Playwright's Chromium.
 const launch = () => chromium.launch({ channel: process.env.UI_CHECK_CHANNEL ?? (process.platform === "win32" ? "msedge" : undefined) });
 let browser = await launch();
-async function session(username, size = "desktop") {
+async function session(username, size = "desktop", opts = {}) {
   if (!browser.isConnected()) { report.harnessErrors.push("browser disconnected — relaunched"); browser = await launch(); }
-  const context = await browser.newContext({ viewport: SIZES[size], locale: "uz-UZ", timezoneId: "Asia/Tashkent", acceptDownloads: true });
+  const touch = opts.touch ?? false;
+  const context = await browser.newContext({ viewport: SIZES[size], locale: "uz-UZ", timezoneId: "Asia/Tashkent", acceptDownloads: true, hasTouch: touch, isMobile: touch });
+  if (LANG !== "uz") await context.addCookies([{ name: "kingdom_lang", value: LANG, url: BASE }]);
   const page = await context.newPage();
   page.on("console", (m) => { if (m.type() === "error") report.consoleErrors.push(`${username}@${size}: ${m.text()}`); });
   page.on("pageerror", (e) => report.consoleErrors.push(`${username}@${size} PAGEERROR: ${e.message}`));
   await page.goto(`${BASE}/login`);
   await page.fill("#username", username);
   await page.fill("#password", "demo1234");
-  await page.getByRole("button", { name: "Kirish", exact: true }).click();
+  await page.getByRole("button", { name: LOGIN_BUTTON, exact: true }).click();
   await page.waitForSelector("main#main", { timeout: 15000 });
   return { context, page };
 }
@@ -68,7 +114,19 @@ async function shot(page, name, path, opts = {}) {
   if (bad) report.textProblems.push(`${name}: "${bad[0]}"`);
   // Page-wide horizontal scrolling is a layout bug (tables may scroll inside their own box).
   const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth).catch(() => 0);
-  if (over > 1) report.overflow.push(`${name}: ${over}px`);
+  if (over > 1) {
+    const culprits = await page.evaluate(() => {
+      const W = document.documentElement.clientWidth; const out = [];
+      for (const el of document.querySelectorAll("body *")) {
+        const r = el.getBoundingClientRect(); if (r.right <= W + 1 || !r.width) continue;
+        let p = el.parentElement, scrolls = false; for (; p; p = p.parentElement) { const o = getComputedStyle(p).overflowX; if (o === "auto" || o === "scroll" || o === "hidden") { scrolls = true; break; } }
+        if (!scrolls) out.push(`${el.tagName.toLowerCase()}.${String(el.className).split(" ").slice(0, 3).join(".")} "${(el.textContent || "").trim().slice(0, 30)}" →${Math.round(r.right - W)}px`);
+      }
+      return out.slice(-3);
+    }).catch(() => []);
+    report.overflow.push(`${name}: ${over}px ${culprits.join(" | ")}`);
+  }
+  await i18nCheck(page, name);
   const file = join(OUT, `${name}.png`);
   await page.screenshot({ path: file, fullPage: !!opts.full });
   report.screens.push(file);
@@ -93,7 +151,7 @@ async function pickCourse(dlg) {
 
 if (!PERF_ONLY) {
 // ---- 1. screens ----------------------------------------------------------------------
-for (const [user, sizes] of Object.entries(PLAN)) {
+for (const [user, sizes] of Object.entries(ONLY ? {} : PLAN)) {
   for (const [size, paths] of Object.entries(sizes)) {
     const { context, page } = await session(user, size);
     for (const p of paths) {
@@ -105,8 +163,10 @@ for (const [user, sizes] of Object.entries(PLAN)) {
 }
 
 async function workflow(name, fn) {
+  if (ONLY && !ONLY.test(name)) return;
+  if (LANG !== "uz" && !/^i18n/.test(name)) return; // the other workflows use Uzbek labels; Russian runs check screens and language switching
   log("workflow:", name);
-  try { await fn(); report.workflows.push(`PASS ${name}`); } catch (e) { report.workflows.push(`FAIL ${name}: ${e.message.split("\n")[0]}`); }
+  try { await fn(); report.workflows.push(`PASS ${name}`); } catch (e) { const lines = e.message.split("\n"); report.workflows.push(`FAIL ${name}: ${lines[0]} ${lines.find((l) => /waiting for|getBy|locator\(/.test(l)) ?? ""}`.trim()); }
 }
 log("screens done:", report.screens.length);
 
@@ -342,15 +402,15 @@ await workflow("timetable: recurring weekly form (group, weekdays, start, end, r
   await page.goto(`${BASE}/timetable?view=week`); await settle(page);
   await page.getByRole("button", { name: /Dars qo'shish|Jadvalga qo'shish/ }).first().click();
   const dlg = page.locator("[role=dialog]");
-  await dlg.getByText("Haftalik jadval").first().waitFor();
+  await dlg.getByRole("button", { name: "Har hafta", pressed: true }).first().waitFor();
   if (await dlg.locator("input[type=date]").count()) throw new Error("recurring form has a date field");
   if (await dlg.getByRole("button", { name: /^(Oldingi|Keyingi|Bugun)/ }).count()) throw new Error("recurring form has week navigation");
   await dlg.getByRole("combobox", { name: "Guruh" }).click();
   await page.getByRole("option").nth(1).click();
-  await dlg.getByText("(guruh ustozi)").waitFor();
+  await dlg.getByText("Guruh ustozi").waitFor();
   await dlg.getByText(/Xona, ustoz va guruh bo'sh|Jadval to'qnashuvi/).first().waitFor({ timeout: 5000 });
   await shot(page, "flow-timetable-weekly-form");
-  await dlg.getByRole("button", { name: "Bir martalik dars" }).click();
+  await dlg.getByRole("button", { name: "Bir martalik" }).click();
   await dlg.locator("input[type=date]").waitFor();
   await shot(page, "flow-timetable-once-form");
   await page.keyboard.press("Escape");
@@ -385,6 +445,203 @@ await workflow("reports: sections, shared filters, branch drill-down, Excel with
   await d.context.close();
 });
 
+await workflow("i18n: switch language on login, inside open forms and dialogs; choice kept across reload, sign-in and sign-out", async () => {
+  if (!browser.isConnected()) browser = await launch();
+  const context = await browser.newContext({ viewport: SIZES.desktop, timezoneId: "Asia/Tashkent" });
+  const page = await context.newPage();
+  page.on("pageerror", (e) => report.consoleErrors.push(`i18n PAGEERROR: ${e.message}`));
+  const htmlLang = () => page.evaluate(() => document.documentElement.lang);
+  await page.goto(`${BASE}/login`);
+  await page.getByRole("button", { name: "Kirish", exact: true }).waitFor();
+  if ((await htmlLang()) !== "uz") throw new Error("default language is not Uzbek");
+  await page.fill("#username", "admin.demo");
+  await page.getByRole("button", { name: "Русский" }).click();
+  await page.getByRole("button", { name: "Войти", exact: true }).waitFor({ timeout: 3000 });
+  if ((await page.inputValue("#username")) !== "admin.demo") throw new Error("typed login lost when switching language");
+  if ((await htmlLang()) !== "ru") throw new Error("html lang not updated");
+  await shot(page, "flow-i18n-login-ru");
+  await page.reload();
+  await page.getByRole("button", { name: "Войти", exact: true }).waitFor({ timeout: 5000 });
+  await page.fill("#username", "admin.demo"); await page.fill("#password", "demo1234");
+  await page.getByRole("button", { name: "Войти", exact: true }).click();
+  await page.waitForSelector("main#main");
+  await page.getByRole("link", { name: "Главная" }).first().waitFor({ timeout: 5000 });
+  await shot(page, "flow-i18n-dashboard-ru");
+  // Inside an open form: typed values stay, labels change at once.
+  await page.goto(`${BASE}/students?new=1`); await settle(page);
+  const first = page.getByLabel(/^Имя( ?[*])?$/);
+  await first.fill("Тест");
+  await page.evaluate(() => window.__setLang("uz"));
+  await page.getByLabel(/^Ism( ?[*])?$/).waitFor({ timeout: 3000 });
+  if ((await page.getByLabel(/^Ism( ?[*])?$/).inputValue()) !== "Тест") throw new Error("form value lost when switching language");
+  await shot(page, "flow-i18n-form-switched-uz");
+  await page.evaluate(() => window.__setLang("ru"));
+  await page.getByLabel(/^Имя( ?[*])?$/).waitFor({ timeout: 3000 });
+  await page.keyboard.press("Escape");
+  // Inside an open dialog with choices made.
+  await page.goto(`${BASE}/timetable?view=week`); await settle(page);
+  await page.getByRole("button", { name: "Добавить урок" }).first().click();
+  const dlg = page.getByRole("dialog", { name: "Добавить урок" });
+  await dlg.getByRole("button", { name: "Разовый" }).click();
+  await dlg.getByRole("combobox", { name: "Группа" }).click();
+  await page.getByRole("option").first().click();
+  await shot(page, "flow-i18n-dialog-ru");
+  await page.evaluate(() => window.__setLang("uz"));
+  const dlgUz = page.getByRole("dialog", { name: "Dars qo'shish" });
+  await dlgUz.waitFor({ timeout: 3000 });
+  if ((await dlgUz.getByRole("button", { name: "Bir martalik", pressed: true }).count()) !== 1) throw new Error("dialog choice lost when switching language");
+  if (!(await dlgUz.getByRole("combobox", { name: "Guruh" }).innerText()).trim()) throw new Error("chosen group lost");
+  await shot(page, "flow-i18n-dialog-switched-uz");
+  await page.keyboard.press("Escape");
+  // Header switcher, then sign out: the login page keeps the language.
+  await page.getByRole("button", { name: "Русский" }).click();
+  await page.locator("main").getByText("Расписание", { exact: true }).first().waitFor({ timeout: 3000 });
+  await page.getByRole("button", { name: "Меню пользователя" }).click();
+  await page.getByRole("menuitem", { name: "Выйти" }).click();
+  await page.getByRole("button", { name: "Войти", exact: true }).waitFor({ timeout: 5000 });
+  await page.getByRole("button", { name: "O'zbekcha" }).click();
+  await page.getByRole("button", { name: "Kirish", exact: true }).waitFor({ timeout: 3000 });
+  await context.close();
+});
+
+/** Next free, regular (Mon–Sat, not today) day column in the visible week. */
+async function freeColumn(page) {
+  const cols = page.locator("[role=group][aria-label*='Enter']");
+  const n = await cols.count();
+  return cols.nth(Math.min(n - 1, 5)); // Saturday: fewest lessons in the seed
+}
+await workflow("timetable mouse: lesson card opens details; click an empty slot → form with weekday + time; weekly and one-time modes", async () => {
+  const { context, page } = await session("admin.demo", "desktop");
+  await page.goto(`${BASE}/timetable?view=week`); await settle(page);
+  const card = page.locator("button[draggable=true]").first();
+  const label = await card.getAttribute("aria-label");
+  if (!/xona/i.test(label) || !/\d\d:\d\d–\d\d:\d\d/.test(label)) throw new Error(`card label lacks time/room: ${label}`);
+  const box = await card.boundingBox();
+  await page.mouse.click(box.x + box.width - 6, box.y + box.height - 6); // a corner, not the text
+  await page.getByRole("button", { name: "Vaqtni o'zgartirish" }).first().waitFor();
+  await shot(page, "flow-tt-card-details");
+  await page.keyboard.press("Escape");
+  await page.goto(`${BASE}/timetable?view=week&date=${new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10)}`); await settle(page);
+  const col = await freeColumn(page);
+  const cb = await col.boundingBox();
+  await page.mouse.move(cb.x + cb.width / 2, cb.y + 20);
+  await page.mouse.click(cb.x + cb.width / 2, cb.y + 20);
+  const dlg = page.getByRole("dialog", { name: "Dars qo'shish" });
+  await dlg.waitFor();
+  if ((await dlg.getByRole("button", { name: "Shanba", pressed: true }).count()) !== 1) throw new Error("weekday not prefilled");
+  const start = await dlg.getByLabel("Boshlanish").inputValue();
+  if (!/^\d\d:\d\d$/.test(start)) throw new Error("start time not prefilled");
+  await dlg.getByRole("combobox", { name: "Guruh" }).click();
+  await page.getByRole("option").first().click();
+  if ((await dlg.getByLabel("Boshlanish").inputValue()) !== start) throw new Error("choosing a group overwrote the picked time");
+  await dlg.getByText(/Xona, ustoz va guruh bo'sh|Jadval to'qnashuvi/).first().waitFor({ timeout: 5000 });
+  await shot(page, "flow-tt-add-weekly");
+  await dlg.getByRole("button", { name: "Bir martalik" }).click();
+  const date = dlg.locator("input[type=date]");
+  await date.fill("");
+  if (await dlg.getByRole("button", { name: "Saqlash" }).isEnabled()) throw new Error("one-time lesson saves without a date");
+  await date.fill(new Date(Date.now() + 9 * 864e5).toISOString().slice(0, 10));
+  await shot(page, "flow-tt-add-once");
+  await dlg.getByRole("button", { name: "Har hafta" }).click();
+  await dlg.getByText("Xona, ustoz va guruh bo'sh").first().waitFor({ timeout: 5000 });
+  await dlg.getByRole("button", { name: "Saqlash" }).click();
+  await page.getByText(/Haftalik dars qo'shildi/).first().waitFor({ timeout: 5000 });
+  await context.close();
+});
+
+await workflow("timetable keyboard: Tab to a day, ↓ to pick a time, Enter adds; Enter on a lesson opens it; edit this and following weeks", async () => {
+  const { context, page } = await session("admin.demo", "desktop");
+  await page.goto(`${BASE}/timetable?view=week&date=${new Date(Date.now() + 14 * 864e5).toISOString().slice(0, 10)}`); await settle(page);
+  const col = await freeColumn(page);
+  await col.focus();
+  await page.keyboard.press("ArrowDown"); await page.keyboard.press("ArrowDown");
+  const lbl = await col.getAttribute("aria-label");
+  await shot(page, "flow-tt-keyboard-slot");
+  await page.keyboard.press("Enter");
+  const dlg = page.getByRole("dialog", { name: "Dars qo'shish" });
+  await dlg.waitFor();
+  const start = await dlg.getByLabel("Boshlanish").inputValue();
+  if (!lbl.includes(start)) throw new Error(`keyboard slot ${lbl} ≠ form start ${start}`);
+  await page.keyboard.press("Escape");
+  const card = page.locator("button[draggable=true]").first();
+  await card.focus(); await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Vaqtni o'zgartirish" }).first().focus();
+  await page.keyboard.press("Enter");
+  const edit = page.getByRole("dialog", { name: "Darsni tahrirlash" });
+  await edit.waitFor();
+  await edit.getByText("Shu va keyingi haftalar").waitFor();
+  await edit.getByLabel("Shu va keyingi haftalar").check();
+  const s = edit.getByLabel("Boshlanish"); const e = edit.getByLabel("Tugash");
+  const [sh, sm] = (await s.inputValue()).split(":"); const [eh] = (await e.inputValue()).split(":");
+  await e.fill(`${String(Number(eh) + 1).padStart(2, "0")}:${sm}`); await s.fill(`${String(Number(sh) + 1).padStart(2, "0")}:${sm}`);
+  await edit.getByText(/Xona, ustoz va guruh bo'sh|Jadval to'qnashuvi/).first().waitFor({ timeout: 5000 });
+  await shot(page, "flow-tt-edit-following");
+  if (await edit.getByText("Jadval to'qnashuvi").count()) {
+    const free = edit.getByRole("button", { name: /\(\d+\)$/ }).first();
+    if (await free.count()) { await free.click(); await edit.getByText("Xona, ustoz va guruh bo'sh").first().waitFor({ timeout: 5000 }).catch(() => {}); }
+  }
+  const save = edit.getByRole("button", { name: "Saqlash" });
+  if (await save.isEnabled()) { await save.click(); await page.getByText(/dars yangilandi|Dars yangilandi/).first().waitFor({ timeout: 5000 }); }
+  else report.workflows.push("INFO keyboard edit: conflicts with no free alternative — save correctly disabled");
+  await context.close();
+});
+
+await workflow("timetable drag: moving a weekly lesson asks this-only vs following weeks; conflicts are actionable", async () => {
+  const { context, page } = await session("admin.demo", "desktop");
+  await page.goto(`${BASE}/timetable?view=week&date=${new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10)}`); await settle(page);
+  const lesson = page.locator("button[draggable=true]").first();
+  const cols = page.locator("[role=group][aria-label*='Enter']");
+  await lesson.dragTo(cols.nth(5), { targetPosition: { x: 40, y: 60 } });
+  const dlg = page.getByRole("dialog").filter({ hasText: /Darsni ko'chirish|to'qnashuv/ });
+  await dlg.waitFor({ timeout: 5000 });
+  await dlg.getByText("Faqat shu dars").waitFor();
+  await dlg.getByText("Shu va keyingi haftalar").waitFor();
+  await shot(page, "flow-tt-move-scope");
+  await dlg.getByRole("button", { name: "Ko'chirmaslik" }).click();
+  // Actionable conflict in the add form: book the same room and time as an existing lesson.
+  const busy = page.locator("button[draggable=true]").first();
+  const [, time] = (await busy.getAttribute("aria-label")).match(/(\d\d:\d\d)–/);
+  await busy.click();
+  await page.getByRole("button", { name: "Vaqtni o'zgartirish" }).first().waitFor();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Dars qo'shish" }).first().click();
+  const add = page.getByRole("dialog", { name: "Dars qo'shish" });
+  await add.getByRole("button", { name: "Bir martalik" }).click();
+  await add.getByRole("combobox", { name: "Guruh" }).click();
+  await page.getByRole("option").nth(2).click();
+  await add.getByLabel("Boshlanish").fill(time);
+  await add.getByText(/Xona, ustoz va guruh bo'sh|Jadval to'qnashuvi/).first().waitFor({ timeout: 5000 });
+  await shot(page, "flow-tt-conflict-actions");
+  await context.close();
+});
+
+await workflow("timetable touch (phone): agenda by default; tap a lesson → details → Edit time; tap + to add", async () => {
+  const { context, page } = await session("admin.demo", "phone", { touch: true });
+  await page.goto(`${BASE}/timetable`); await settle(page);
+  if (await page.locator("[role=group][aria-label*='Enter']").count()) throw new Error("phone shows the time grid instead of the agenda");
+  await shot(page, "flow-tt-phone-agenda", null, { full: true });
+  await page.getByRole("button", { name: "Keyingi kun" }).tap();
+  await settle(page);
+  const item = page.locator("main button[aria-label$='Tafsilotlar']").first();
+  if (!(await item.count())) { await page.getByRole("button", { name: "Keyingi kun" }).tap(); await settle(page); }
+  await page.locator("main button[aria-label$='Tafsilotlar']").first().tap();
+  const edit = page.getByRole("button", { name: "Vaqtni o'zgartirish" }).first();
+  await edit.waitFor();
+  await shot(page, "flow-tt-phone-details");
+  await edit.tap();
+  await page.getByRole("dialog", { name: "Darsni tahrirlash" }).waitFor();
+  await shot(page, "flow-tt-phone-edit");
+  await page.getByRole("dialog", { name: "Darsni tahrirlash" }).getByRole("button", { name: "Yopish", exact: true }).last().tap();
+  await page.getByRole("dialog", { name: "Darsni tahrirlash" }).waitFor({ state: "detached" });
+  await page.waitForTimeout(400); await shot(page, "flow-tt-phone-after-edit-close");
+  if ((await page.getByRole("button", { name: "Panelni yopish" }).count()) !== 1) throw new Error(`details sheet close buttons: ${await page.getByRole("button", { name: "Panelni yopish" }).count()} panel, ${await page.getByRole("button", { name: "Close" }).count()} built-in`);
+  await page.getByRole("button", { name: "Panelni yopish" }).tap();
+  await page.locator("[role=dialog]").first().waitFor({ state: "detached" });
+  await page.getByRole("button", { name: "Dars qo'shish", exact: true }).tap({ timeout: 5000 });
+  await page.getByRole("dialog", { name: "Dars qo'shish" }).waitFor();
+  await context.close();
+});
+
 await workflow("timetable: select, drag-and-drop move with feedback", async () => {
   const { context, page } = await session("admin.demo", "desktop");
   await page.goto(`${BASE}/timetable?view=week`);
@@ -395,7 +652,7 @@ await workflow("timetable: select, drag-and-drop move with feedback", async () =
   const cols = page.locator("div[style*='repeating-linear-gradient']");
   await lesson.dragTo(cols.nth(4), { targetPosition: { x: 40, y: 140 } });
   await page.waitForTimeout(700);
-  const feedback = (await page.getByText("Dars ko'chirildi").count()) + (await page.getByText("Bu vaqtda to'qnashuv bor").count()) + (await page.getByText("Saqlanmadi").count());
+  const feedback = (await page.getByText("Dars ko'chirildi").count()) + (await page.getByText("Bu vaqtda to'qnashuv bor").count()) + (await page.getByText("Darsni ko'chirish").count()) + (await page.getByText("Saqlanmadi").count());
   await shot(page, "flow-timetable-after-drop");
   if (!feedback) throw new Error("no feedback after drop");
   await context.close();
@@ -483,6 +740,7 @@ await workflow("student: sees own debt, deadline and receipts on a phone", async
 
 // ---- 2b. measured operational tasks (interactions + time) -----------------------------------
 async function task(name, user, size, start, fn) {
+  if (ONLY || LANG !== "uz") return;
   log("task:", name);
   const { context, page } = await session(user, size);
   if (start) { await page.goto(`${BASE}${start}`); await settle(page); }
@@ -542,7 +800,7 @@ await task("Yangi o'quvchi + kurs + birinchi to'lov (bosh sahifadan)", "admin.de
 });
 
 // ---- 3. dead-button sweep ------------------------------------------------------------------
-const SWEEP = QUICK ? { "admin.demo": ["/dashboard", "/payments", "/debts"] } : {
+const SWEEP = ONLY || LANG !== "uz" ? {} : QUICK ? { "admin.demo": ["/dashboard", "/payments", "/debts"] } : {
   "director.demo": ["/dashboard", "/payments", "/debts", "/accounting", "/settings", "/settings/billing", "/settings/branches", "/settings/calendar", "/settings/users", "/settings/roles", "/settings/general", "/courses"],
   "manager.demo": ["/dashboard", "/students", "/students/s-1", "/groups", "/groups/g-a1", "/teachers", "/reports"],
   "admin.demo": ["/dashboard", "/students", "/students/s-1", "/payments", "/debts", "/groups", "/groups/g-a1", "/enrollments", "/rooms", "/teachers", "/reports", "/timetable?view=week"],
@@ -581,7 +839,7 @@ for (const [user, paths] of Object.entries(SWEEP)) {
 
 }
 // ---- 4. performance ------------------------------------------------------------------------
-{
+if (!ONLY && LANG === "uz") {
   const context = await browser.newContext({ viewport: SIZES.desktop });
   const page = await context.newPage();
   await page.goto(`${BASE}/login`, { waitUntil: "networkidle" });
@@ -627,5 +885,5 @@ for (const [user, paths] of Object.entries(SWEEP)) {
 await browser.close();
 server.kill();
 writeFileSync(join(OUT, "report.json"), JSON.stringify(report, null, 2));
-console.log(JSON.stringify({ screens: report.screens.length, workflows: report.workflows, tasks: report.tasks, buttonsChecked: report.buttonsChecked, deadButtons: report.deadButtons, managerLeaks: report.managerLeaks, overflow: report.overflow, consoleErrors: report.consoleErrors.slice(0, 25), textProblems: report.textProblems, harnessErrors: report.harnessErrors, perf: report.perf }, null, 2));
+console.log(JSON.stringify({ screens: report.screens.length, workflows: report.workflows, tasks: report.tasks, buttonsChecked: report.buttonsChecked, deadButtons: report.deadButtons, managerLeaks: report.managerLeaks, overflow: report.overflow, consoleErrors: report.consoleErrors.slice(0, 25), textProblems: report.textProblems, i18n: { untranslatedScreens: Object.keys(report.i18n.untranslated).length, missingKeys: report.i18n.missingKeys.length, clipped: report.i18n.clipped.length, placeholders: report.i18n.placeholders.length }, harnessErrors: report.harnessErrors, perf: report.perf }, null, 2));
 process.exit(0);

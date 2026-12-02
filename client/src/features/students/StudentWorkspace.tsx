@@ -24,7 +24,8 @@ import { AttendanceHistoryTable } from "@/features/attendance/AttendanceHistory"
 import { cn } from "@/lib/utils";
 import { EnrollDialog, StatusDialog, TransferDialog } from "./EnrollmentDialogs";
 
-const ACTION = { enrolled: "Kursga yozildi", transferred: "Ko'chirildi", frozen: "Muzlatildi", resumed: "Davom ettirildi", terminated: "O'qish yakunlandi", completed: "Kursni tugatdi", billing: "To'lov sharti o'zgardi" };
+import { tl, tlx, tmap, useLang } from "@/lib/i18n";
+const ACTION = tmap({ enrolled: "Kursga yozildi", transferred: "Ko'chirildi", frozen: "Muzlatildi", resumed: "Davom ettirildi", terminated: "O'qish yakunlandi", completed: "Kursni tugatdi", billing: "To'lov sharti o'zgardi" }, ["enrolled","transferred","frozen","resumed","terminated","completed","billing"]);
 
 /** Money facts of one course: what is open, the next deadline and the badge to show. */
 export function courseMoney(a: StudentAccount | undefined, enrollmentId: string) {
@@ -65,53 +66,53 @@ function Header({ s, account, current, onAction }: { s: StudentRow; account?: St
   const archived = s.status === "archived";
   const tel = (p: string) => `tel:${p.replace(/\s/g, "")}`;
   return (
-    <section className="flex flex-col gap-3" aria-label="O'quvchi">
+    <section className="flex flex-col gap-3" aria-label={tl("O'quvchi")}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-[22px] leading-tight md:text-[24px]">{fmt.fullName(s)}</h1>
           <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted-foreground">
             <span className="num font-semibold text-foreground">{s.code}</span>
-            <span>{names.branch(s.branchId)} filiali</span>
-            {archived ? <Badge variant="secondary">Arxivda</Badge> : current.length ? <Badge variant="success">O'qiydi</Badge> : <Badge variant="warning">Kursi yo'q</Badge>}
+            <span>{tl("{0} filiali", names.branch(s.branchId))}</span>
+            {archived ? <Badge variant="secondary">{tl("Arxivda")}</Badge> : current.length ? <Badge variant="success">{tl("O'qiydi")}</Badge> : <Badge variant="warning">{tl("Kursi yo'q")}</Badge>}
           </p>
           <p className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
             <a href={tel(s.phone)} className="num inline-flex items-center gap-1 hover:text-primary"><Phone className="h-3.5 w-3.5" aria-hidden />{s.phone}</a>
-            {s.guardianPhone && <a href={tel(s.guardianPhone)} className="num inline-flex items-center gap-1 text-muted-foreground hover:text-primary"><Phone className="h-3.5 w-3.5" aria-hidden />Vasiy{s.guardianName && ` (${s.guardianName})`}: {s.guardianPhone}</a>}
+            {s.guardianPhone && <a href={tel(s.guardianPhone)} className="num inline-flex items-center gap-1 text-muted-foreground hover:text-primary"><Phone className="h-3.5 w-3.5" aria-hidden />{tl("Vasiy")}{s.guardianName && ` (${s.guardianName})`}: {s.guardianPhone}</a>}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {can("payments.write") && !archived && <Button onClick={() => onAction({ pay: true })}><Wallet />To'lov qabul qilish</Button>}
-          {write && !archived && <Button variant="outline" onClick={() => onAction({ enroll: true })}><Plus />Kurs qo'shish</Button>}
-          {can("students.write") && <Button variant="outline" onClick={() => onAction({ edit: true })}><Pencil />Tahrirlash</Button>}
+          {can("payments.write") && !archived && <Button onClick={() => onAction({ pay: true })}><Wallet />{tl("To'lov qabul qilish")}</Button>}
+          {write && !archived && <Button variant="outline" onClick={() => onAction({ enroll: true })}><Plus />{tl("Kurs qo'shish")}</Button>}
+          {can("students.write") && <Button variant="outline" onClick={() => onAction({ edit: true })}><Pencil />{tl("Tahrirlash")}</Button>}
           {write && (
             <DropdownMenu>
-              <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label="Boshqa amallar"><MoreHorizontal /></Button></DropdownMenuTrigger>
+              <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label={tl("Boshqa amallar")}><MoreHorizontal /></Button></DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-64">
                 {current.map((e) => (
                   <div key={e.id}>
                     <DropdownMenuLabel className="text-xs text-muted-foreground">{e.courseName} · {e.groupName}</DropdownMenuLabel>
-                    {e.status === "active" && <DropdownMenuItem onSelect={() => onAction({ transfer: e })}><ArrowRightLeft className="mr-2 h-4 w-4" />Guruhni almashtirish</DropdownMenuItem>}
-                    {e.status === "active" && <DropdownMenuItem onSelect={() => onAction({ status: { id: e.id, status: "frozen", label: `${e.courseName} · ${e.groupName}` } })}><Pause className="mr-2 h-4 w-4" />O'qishni muzlatish</DropdownMenuItem>}
-                    {e.status === "frozen" && <DropdownMenuItem onSelect={() => onAction({ status: { id: e.id, status: "active", label: `${e.courseName} · ${e.groupName}` } })}><Play className="mr-2 h-4 w-4" />O'qishni davom ettirish</DropdownMenuItem>}
-                    <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => onAction({ status: { id: e.id, status: "terminated", label: `${e.courseName} · ${e.groupName}` } })}><StopCircle className="mr-2 h-4 w-4" />O'qishni yakunlash</DropdownMenuItem>
+                    {e.status === "active" && <DropdownMenuItem onSelect={() => onAction({ transfer: e })}><ArrowRightLeft className="mr-2 h-4 w-4" />{tl("Guruhni almashtirish")}</DropdownMenuItem>}
+                    {e.status === "active" && <DropdownMenuItem onSelect={() => onAction({ status: { id: e.id, status: "frozen", label: `${e.courseName} · ${e.groupName}` } })}><Pause className="mr-2 h-4 w-4" />{tl("O'qishni muzlatish")}</DropdownMenuItem>}
+                    {e.status === "frozen" && <DropdownMenuItem onSelect={() => onAction({ status: { id: e.id, status: "active", label: `${e.courseName} · ${e.groupName}` } })}><Play className="mr-2 h-4 w-4" />{tl("O'qishni davom ettirish")}</DropdownMenuItem>}
+                    <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => onAction({ status: { id: e.id, status: "terminated", label: `${e.courseName} · ${e.groupName}` } })}><StopCircle className="mr-2 h-4 w-4" />{tl("O'qishni yakunlash")}</DropdownMenuItem>
                     <DropdownMenuSeparator />
                   </div>
                 ))}
-                {can("students.write") && <DropdownMenuItem onSelect={() => onAction({ archive: true })}><Archive className="mr-2 h-4 w-4" />{archived ? "Arxivdan chiqarish" : "Arxivlash"}</DropdownMenuItem>}
+                {can("students.write") && <DropdownMenuItem onSelect={() => onAction({ archive: true })}><Archive className="mr-2 h-4 w-4" />{archived ? tl("Arxivdan chiqarish") : tl("Arxivlash")}</DropdownMenuItem>}
               </DropdownMenuContent>
             </DropdownMenu>
           )}
         </div>
       </div>
       <dl className="grid grid-cols-2 gap-x-6 gap-y-3 rounded-lg border bg-muted/30 px-4 py-3 lg:grid-cols-4">
-        <Fact label="Faol kurslar va guruhlar" className="col-span-2 lg:col-span-1">
+        <Fact label={tl("Faol kurslar va guruhlar")} className="col-span-2 lg:col-span-1">
           {current.length ? <ul className="space-y-0.5">{current.map((e) => <li key={e.id}>{e.courseName} <span className="font-normal text-muted-foreground">· {e.groupName}{e.status === "frozen" && " (muzlatilgan)"}</span></li>)}</ul> : "—"}
         </Fact>
         {account ? <>
-          <Fact label="Jami qarz"><span className={cn("num text-[17px]", account.debt > 0 && "text-destructive")}>{fmt.money(account.debt)}</span>{account.credit > 0 && <span className="block text-xs text-success">Avans {fmt.money(account.credit)}</span>}</Fact>
-          <Fact label="Muddati o'tgan"><span className={cn("num text-[17px]", account.overdue > 0 && "text-destructive")}>{fmt.money(account.overdue)}</span>{account.overdueDays > 0 && <span className="block text-xs text-destructive">{account.overdueDays} kun kechikkan</span>}</Fact>
-          <Fact label="Keyingi to'lov">{account.nextDueDate ? <><span className="num">{fmt.date(account.nextDueDate)}</span><span className="block text-xs font-normal text-muted-foreground">{fmt.money(account.nextDueAmount)} · {dueText(account.nextDueDate)}</span></> : "—"}</Fact>
-        </> : can("attendance.read") ? <Fact label="Davomat"><RateBadge value={s.attendanceRate} /></Fact> : null}
+          <Fact label={tl("Jami qarz")}><span className={cn("num text-[17px]", account.debt > 0 && "text-destructive")}>{fmt.money(account.debt)}</span>{account.credit > 0 && <span className="block text-xs text-success">{tlx("Avans {0}", fmt.money(account.credit))}</span>}</Fact>
+          <Fact label={tl("Muddati o'tgan")}><span className={cn("num text-[17px]", account.overdue > 0 && "text-destructive")}>{fmt.money(account.overdue)}</span>{account.overdueDays > 0 && <span className="block text-xs text-destructive">{tlx("{0} kun kechikkan", account.overdueDays)}</span>}</Fact>
+          <Fact label={tl("Keyingi to'lov")}>{account.nextDueDate ? <><span className="num">{fmt.date(account.nextDueDate)}</span><span className="block text-xs font-normal text-muted-foreground">{fmt.money(account.nextDueAmount)} · {dueText(account.nextDueDate)}</span></> : "—"}</Fact>
+        </> : can("attendance.read") ? <Fact label={tl("Davomat")}><RateBadge value={s.attendanceRate} /></Fact> : null}
       </dl>
     </section>
   );
@@ -119,7 +120,7 @@ function Header({ s, account, current, onAction }: { s: StudentRow; account?: St
 
 function CourseCards({ list, account, onPay }: { list: EnrollmentRow[]; account?: StudentAccount; onPay: (enrollmentId: string) => void }) {
   const { can } = useAuth();
-  if (!list.length) return <EmptyState title="Faol kurs yo'q" text="Kurs qo'shish tugmasi bilan yozing." />;
+  if (!list.length) return <EmptyState title={tl("Faol kurs yo'q")} text={tl("Kurs qo'shish tugmasi bilan yozing.")} />;
   return (
     <div className="grid gap-3 md:grid-cols-2">
       {list.map((e) => {
@@ -128,13 +129,13 @@ function CourseCards({ list, account, onPay }: { list: EnrollmentRow[]; account?
           <article key={e.id} className="flex flex-col gap-2 rounded-lg border bg-card p-3">
             <div className="flex items-start justify-between gap-2"><span className="min-w-0"><b>{e.courseName}</b><span className="block text-[13px] text-muted-foreground">{e.groupName}</span></span><StatusBadge kind="enrollment" value={e.status} /></div>
             <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-[13px]">
-              <dt className="text-muted-foreground">Boshlagan</dt><dd className="num">{fmt.date(e.startDate)}</dd>
-              {m && <><dt className="text-muted-foreground">Oylik to'lov</dt><dd className="num">{fmt.money(m.monthly)}</dd>
-                <dt className="text-muted-foreground">Qarz</dt><dd><Money value={m.debt} tone="debt" />{m.overdue > 0 && m.overdue !== m.debt && <span className="block text-xs text-destructive">{fmt.money(m.overdue)} muddati o'tgan</span>}</dd>
-                <dt className="text-muted-foreground">Holat</dt><dd>{m.next ? <ObligationBadge o={m.next} /> : <ObligationBadge o={{ status: "paid", dueDate: "", paidAmount: 0, balance: 0 }} />}</dd>
-                <dt className="text-muted-foreground">Keyingi muddat</dt><dd className="num">{m.next ? `${fmt.date(m.next.dueDate)} · ${dueText(m.next.dueDate, m.next.overdueDays)}` : "—"}</dd></>}
+              <dt className="text-muted-foreground">{tl("Boshlagan")}</dt><dd className="num">{fmt.date(e.startDate)}</dd>
+              {m && <><dt className="text-muted-foreground">{tl("Oylik to'lov")}</dt><dd className="num">{fmt.money(m.monthly)}</dd>
+                <dt className="text-muted-foreground">{tl("Qarz")}</dt><dd><Money value={m.debt} tone="debt" />{m.overdue > 0 && m.overdue !== m.debt && <span className="block text-xs text-destructive">{tlx("{0} muddati o'tgan", fmt.money(m.overdue))}</span>}</dd>
+                <dt className="text-muted-foreground">{tl("Holat")}</dt><dd>{m.next ? <ObligationBadge o={m.next} /> : <ObligationBadge o={{ status: "paid", dueDate: "", paidAmount: 0, balance: 0 }} />}</dd>
+                <dt className="text-muted-foreground">{tl("Keyingi muddat")}</dt><dd className="num">{m.next ? `${fmt.date(m.next.dueDate)} · ${dueText(m.next.dueDate, m.next.overdueDays)}` : "—"}</dd></>}
             </dl>
-            {m && m.debt > 0 && can("payments.write") && <Button size="sm" className="self-start" onClick={() => onPay(e.id)}><Wallet />To'lov qabul qilish</Button>}
+            {m && m.debt > 0 && can("payments.write") && <Button size="sm" className="self-start" onClick={() => onPay(e.id)}><Wallet />{tl("To'lov qabul qilish")}</Button>}
           </article>
         );
       })}
@@ -147,7 +148,7 @@ function RecentPayments({ account, onAll }: { account?: StudentAccount; onAll: (
   const list = account.payments.slice(0, 5);
   return (
     <section className="flex flex-col gap-2" aria-labelledby="recent-pay">
-      <div className="flex items-center justify-between"><h2 id="recent-pay" className="text-[15px] font-bold">To'lovlar tarixi</h2>{account.payments.length > 0 && <Button size="sm" variant="ghost" onClick={onAll}>Barchasi ({account.payments.length})</Button>}</div>
+      <div className="flex items-center justify-between"><h2 id="recent-pay" className="text-[15px] font-bold">{tl("To'lovlar tarixi")}</h2>{account.payments.length > 0 && <Button size="sm" variant="ghost" onClick={onAll}>{tlx("Barchasi ({0})", account.payments.length)}</Button>}</div>
       {list.length ? (
         <ul className="divide-y rounded-lg border text-[13px]">{list.map((p) => (
           <li key={p.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 px-3 py-2">
@@ -155,19 +156,20 @@ function RecentPayments({ account, onAll }: { account?: StudentAccount; onAll: (
             <span className={cn("num font-semibold", p.status === "voided" && "text-muted-foreground line-through")}>{p.kind === "refund" ? "−" : ""}{fmt.money(p.amount)}</span>
           </li>
         ))}</ul>
-      ) : <p className="rounded-lg border px-3 py-3 text-[13px] text-muted-foreground">Hali to'lov yo'q.</p>}
+      ) : <p className="rounded-lg border px-3 py-3 text-[13px] text-muted-foreground">{tl("Hali to'lov yo'q.")}</p>}
     </section>
   );
 }
 
 function Timeline({ s, enrollments, account }: { s: Student; enrollments: EnrollmentRow[]; account?: StudentAccount }) {
+  const lang = useLang();
   const items = useMemo(() => {
-    const out: { at: string; title: string; text: string; by: string }[] = [{ at: s.registeredAt, title: "Ro'yxatga olindi", text: s.code, by: s.registeredByName }];
+    const out: { at: string; title: string; text: string; by: string }[] = [{ at: s.registeredAt, title: tl("Ro'yxatga olindi"), text: s.code, by: s.registeredByName }];
     enrollments.forEach((e) => e.history.forEach((h) => out.push({ at: h.at, title: ACTION[h.action], text: `${e.courseName}${h.note ? ` · ${h.note}` : ""}`, by: h.by })));
-    account?.payments.forEach((p) => out.push({ at: p.createdAt, title: p.status === "voided" ? "To'lov bekor qilindi" : p.kind === "refund" ? "Pul qaytarildi" : "To'lov qabul qilindi", text: `${fmt.money(p.amount)} · ${p.methodName} · ${p.receiptNo}${p.status === "voided" ? ` · ${p.voidReason}` : ""}`, by: p.createdByName }));
-    account?.adjustments.forEach((a) => out.push({ at: a.createdAt, title: "Oylik to'lov kamaytirildi", text: `${fmt.money(a.amount)} · ${a.reason}`, by: a.createdByName }));
+    account?.payments.forEach((p) => out.push({ at: p.createdAt, title: p.status === "voided" ? tl("To'lov bekor qilindi") : p.kind === "refund" ? tl("Pul qaytarildi") : tl("To'lov qabul qilindi"), text: `${fmt.money(p.amount)} · ${p.methodName} · ${p.receiptNo}${p.status === "voided" ? ` · ${p.voidReason}` : ""}`, by: p.createdByName }));
+    account?.adjustments.forEach((a) => out.push({ at: a.createdAt, title: tl("Oylik to'lov kamaytirildi"), text: `${fmt.money(a.amount)} · ${a.reason}`, by: a.createdByName }));
     return out.sort((a, b) => b.at.localeCompare(a.at));
-  }, [s, enrollments, account]);
+  }, [s, enrollments, account, lang]);
   return (
     <ol className="flex flex-col">
       {items.map((it, i) => (
@@ -183,21 +185,21 @@ function Timeline({ s, enrollments, account }: { s: Student; enrollments: Enroll
 function EditStudent({ s, onDone }: { s: Student; onDone: () => void }) {
   const [f, setF] = useState(s);
   const m = useApiMutation(() => api.students.update(s.id, { firstName: f.firstName, lastName: f.lastName, middleName: f.middleName, phone: f.phone, guardianName: f.guardianName, guardianPhone: f.guardianPhone, birthDate: f.birthDate, notes: f.notes }),
-    { invalidate: ["students"], success: "Saqlandi", onSuccess: onDone });
+    { invalidate: ["students"], success: tl("Saqlandi"), onSuccess: onDone });
   const set = (p: Partial<Student>) => setF((x) => ({ ...x, ...p }));
   return (
     <form className="flex flex-col gap-3 rounded-lg border p-3" onSubmit={(e) => { e.preventDefault(); m.mutate(undefined); }}>
       <div className="grid gap-3 sm:grid-cols-3">
-        <Field label="Familiya" required><Input value={f.lastName} onChange={(e) => set({ lastName: e.target.value })} /></Field>
-        <Field label="Ism" required><Input value={f.firstName} onChange={(e) => set({ firstName: e.target.value })} /></Field>
-        <Field label="Telefon" required><Input value={f.phone} onChange={(e) => set({ phone: e.target.value })} inputMode="tel" /></Field>
-        <Field label="Otasining ismi"><Input value={f.middleName} onChange={(e) => set({ middleName: e.target.value })} /></Field>
-        <Field label="Tug'ilgan sana"><Input type="date" value={f.birthDate ?? ""} onChange={(e) => set({ birthDate: e.target.value || null })} /></Field>
-        <Field label="Vasiy"><Input value={f.guardianName} onChange={(e) => set({ guardianName: e.target.value })} /></Field>
-        <Field label="Vasiy telefoni"><Input value={f.guardianPhone} onChange={(e) => set({ guardianPhone: e.target.value })} inputMode="tel" /></Field>
+        <Field label={tl("Familiya")} required><Input value={f.lastName} onChange={(e) => set({ lastName: e.target.value })} /></Field>
+        <Field label={tl("Ism")} required><Input value={f.firstName} onChange={(e) => set({ firstName: e.target.value })} /></Field>
+        <Field label={tl("Telefon")} required><Input value={f.phone} onChange={(e) => set({ phone: e.target.value })} inputMode="tel" /></Field>
+        <Field label={tl("Otasining ismi")}><Input value={f.middleName} onChange={(e) => set({ middleName: e.target.value })} /></Field>
+        <Field label={tl("Tug'ilgan sana")}><Input type="date" value={f.birthDate ?? ""} onChange={(e) => set({ birthDate: e.target.value || null })} /></Field>
+        <Field label={tl("Vasiy")}><Input value={f.guardianName} onChange={(e) => set({ guardianName: e.target.value })} /></Field>
+        <Field label={tl("Vasiy telefoni")}><Input value={f.guardianPhone} onChange={(e) => set({ guardianPhone: e.target.value })} inputMode="tel" /></Field>
       </div>
-      <Field label="Izoh"><Textarea rows={2} value={f.notes} onChange={(e) => set({ notes: e.target.value })} /></Field>
-      <div className="flex gap-2"><Button type="submit" disabled={m.isPending || !f.firstName.trim() || !f.lastName.trim()}>Saqlash</Button><Button type="button" variant="outline" onClick={onDone}>Bekor qilish</Button></div>
+      <Field label={tl("Izoh")}><Textarea rows={2} value={f.notes} onChange={(e) => set({ notes: e.target.value })} /></Field>
+      <div className="flex gap-2"><Button type="submit" disabled={m.isPending || !f.firstName.trim() || !f.lastName.trim()}>{tl("Saqlash")}</Button><Button type="button" variant="outline" onClick={onDone}>{tl("Bekor qilish")}</Button></div>
     </form>
   );
 }
@@ -206,8 +208,8 @@ function Details({ s }: { s: Student }) {
   const row = (k: string, v: ReactNode) => <><dt className="text-muted-foreground">{k}</dt><dd>{v || "—"}</dd></>;
   return (
     <dl className="grid grid-cols-[120px_minmax(0,1fr)] gap-x-3 gap-y-2 text-[13px] sm:grid-cols-[140px_minmax(0,1fr)_140px_minmax(0,1fr)]">
-      {row("Otasining ismi", s.middleName)}{row("Tug'ilgan sana", s.birthDate && fmt.date(s.birthDate))}
-      {row("Ro'yxatdan o'tgan", `${fmt.date(s.registeredAt)} · ${s.registeredByName}`)}{row("Izoh", <span className="whitespace-pre-line">{s.notes}</span>)}
+      {row(tl("Otasining ismi"), s.middleName)}{row(tl("Tug'ilgan sana"), s.birthDate && fmt.date(s.birthDate))}
+      {row(tl("Ro'yxatdan o'tgan"), `${fmt.date(s.registeredAt)} · ${s.registeredByName}`)}{row(tl("Izoh"), <span className="whitespace-pre-line">{s.notes}</span>)}
     </dl>
   );
 }
@@ -222,7 +224,7 @@ export function StudentWorkspace({ id, initialTab = "overview", onTab, startEnro
   const [tab, setTabState] = useState(allowed(initialTab) ? initialTab : "overview");
   const setTab = (t: string) => { setTabState(t); onTab?.(t); };
   const progress = useApi(["students", id, "progress"], () => api.students.progress(id), { enabled: attendance && tab === "attendance" });
-  const archive = useApiMutation(() => api.students.update(id, { status: student.data?.status === "archived" ? "active" : "archived" }), { invalidate: ["students"], success: () => (student.data?.status === "archived" ? "Arxivdan chiqarildi" : "Arxivlandi"), onSuccess: () => setD(CLOSED) });
+  const archive = useApiMutation(() => api.students.update(id, { status: student.data?.status === "archived" ? "active" : "archived" }), { invalidate: ["students"], success: () => (student.data?.status === "archived" ? tl("Arxivdan chiqarildi") : tl("Arxivlandi")), onSuccess: () => setD(CLOSED) });
   const open = (p: Partial<Dialogs>) => { if (p.edit) setTab("overview"); setD({ ...CLOSED, ...p }); };
 
   if (student.error) return <ErrorState error={student.error} onRetry={() => student.refetch()} />;
@@ -237,16 +239,16 @@ export function StudentWorkspace({ id, initialTab = "overview", onTab, startEnro
       <Header s={s} account={account.data} current={current} onAction={open} />
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="w-full justify-start overflow-x-auto">
-          <TabsTrigger value="overview">Umumiy</TabsTrigger>
-          {money && <TabsTrigger value="money">To'lovlar</TabsTrigger>}
-          <TabsTrigger value="courses">Kurslar tarixi ({all.length})</TabsTrigger>
-          {attendance && <TabsTrigger value="attendance">Davomat</TabsTrigger>}
-          <TabsTrigger value="history">Faoliyat</TabsTrigger>
+          <TabsTrigger value="overview">{tl("Umumiy")}</TabsTrigger>
+          {money && <TabsTrigger value="money">{tl("To'lovlar")}</TabsTrigger>}
+          <TabsTrigger value="courses">{tlx("Kurslar tarixi ({0})", all.length)}</TabsTrigger>
+          {attendance && <TabsTrigger value="attendance">{tl("Davomat")}</TabsTrigger>}
+          <TabsTrigger value="history">{tl("Faoliyat")}</TabsTrigger>
         </TabsList>
         <TabsContent value="overview" className="flex flex-col gap-4 pt-2">
           {d.edit ? <EditStudent s={s} onDone={() => setD(CLOSED)} /> : null}
           <section className="flex flex-col gap-2" aria-labelledby="courses-h">
-            <h2 id="courses-h" className="text-[15px] font-bold">{money ? "Kurslar bo'yicha qarz" : "Kurslar"}</h2>
+            <h2 id="courses-h" className="text-[15px] font-bold">{money ? tl("Kurslar bo'yicha qarz") : tl("Kurslar")}</h2>
             <CourseCards list={current} account={account.data} onPay={(payCourse) => open({ pay: true, payCourse })} />
           </section>
           {money && <RecentPayments account={account.data} onAll={() => setTab("money")} />}
@@ -254,7 +256,7 @@ export function StudentWorkspace({ id, initialTab = "overview", onTab, startEnro
         </TabsContent>
         {money && <TabsContent value="money" className="pt-2"><StudentMoney studentId={s.id} /></TabsContent>}
         <TabsContent value="courses" className="pt-2">
-          {all.length === 0 ? <EmptyState title="Hali kursga yozilmagan" /> : (
+          {all.length === 0 ? <EmptyState title={tl("Hali kursga yozilmagan")} /> : (
             <ul className="flex flex-col gap-2">
               {all.map((e) => (
                 <li key={e.id} className="rounded-lg border px-3 py-2 text-[13px]">
@@ -276,8 +278,8 @@ export function StudentWorkspace({ id, initialTab = "overview", onTab, startEnro
       <EnrollDialog open={d.enroll} onClose={() => setD(CLOSED)} studentId={s.id} exclude={current.map((e) => e.groupId)} />
       <TransferDialog open={!!d.transfer} onClose={() => setD(CLOSED)} enrollment={d.transfer ? { ...d.transfer, studentName: name, branchId: s.branchId } : null} />
       <StatusDialog target={d.status} onClose={() => setD(CLOSED)} />
-      {can("students.write") && <ConfirmDialog open={d.archive} onClose={() => setD(CLOSED)} title={s.status === "archived" ? "Arxivdan chiqarish" : "O'quvchini arxivlash"} confirmLabel={s.status === "archived" ? "Chiqarish" : "Arxivlash"}
-        description={s.status === "archived" ? "O'quvchi yana ro'yxatlarda ko'rinadi." : "Arxivdagi o'quvchi ro'yxatlarda ko'rinmaydi. Ma'lumot, to'lovlar va tarix saqlanadi. Faol kursi bo'lsa, avval o'qishni yakunlang."}
+      {can("students.write") && <ConfirmDialog open={d.archive} onClose={() => setD(CLOSED)} title={s.status === "archived" ? tl("Arxivdan chiqarish") : tl("O'quvchini arxivlash")} confirmLabel={s.status === "archived" ? tl("Chiqarish") : tl("Arxivlash")}
+        description={s.status === "archived" ? tl("O'quvchi yana ro'yxatlarda ko'rinadi.") : tl("Arxivdagi o'quvchi ro'yxatlarda ko'rinmaydi. Ma'lumot, to'lovlar va tarix saqlanadi. Faol kursi bo'lsa, avval o'qishni yakunlang.")}
         pending={archive.isPending} onConfirm={() => archive.mutate(undefined)} />}
     </div>
   );

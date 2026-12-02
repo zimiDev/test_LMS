@@ -1,4 +1,5 @@
-/**
+
+import { tmap } from "@/lib/i18n";/**
  * Role → permission matrix and per-role navigation.
  *
  * This is the single source for what each LMS role can see and do in the UI.
@@ -9,15 +10,15 @@
 export const ROLES = ["director", "manager", "admin", "teacher", "student"] as const;
 export type Role = (typeof ROLES)[number];
 
-export const ROLE_LABEL: Record<Role, string> = {
+export const ROLE_LABEL: Record<Role, string> = tmap({
   director: "Direktor",
   manager: "Menejer",
   admin: "Administrator",
   teacher: "Ustoz",
   student: "O'quvchi",
-};
+}, ["director","manager","admin","teacher","student"]);
 
-export const PERMISSIONS = {
+export const PERMISSIONS = tmap({
   "students.read": "O'quvchilarni ko'rish",
   "students.write": "O'quvchini ro'yxatga olish va tahrirlash",
   "enrollments.write": "Kursga yozish, ko'chirish, muzlatish, to'xtatish",
@@ -47,7 +48,7 @@ export const PERMISSIONS = {
   "branches.manage": "Filiallar, ish vaqti va bayramlar",
   "settings.manage": "Umumiy sozlamalar",
   "audit.read": "O'zgarishlar jurnali",
-} as const;
+} as const, ["students.read","students.write","enrollments.write","courses.write","groups.write","teachers.write","rooms.write","lessons.write","lessons.content","attendance.write","attendance.read","grades.write","academic.read","reports.branch","reports.network","reports.teacher","reports.self","finance.read","payments.write","payments.correct","paymentMethods.manage","billing.manage","accounting.export","accounting.approve","users.manage","roles.manage","branches.manage","settings.manage","audit.read"]);
 export type Permission = keyof typeof PERMISSIONS;
 
 /** Permissions that expose money. Never grantable to roles in FINANCE_LOCKED. */
@@ -95,13 +96,13 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<Role, Permission[]> = {
 };
 
 /** Data scope each role is limited to (applied by the API layer, shown in the UI). */
-export const ROLE_SCOPE: Record<Role, string> = {
+export const ROLE_SCOPE: Record<Role, string> = tmap({
   director: "Barcha filiallar",
   manager: "Barcha filiallar · moliyasiz",
   admin: "O'z filiali",
   teacher: "O'z guruhlari",
   student: "Faqat o'zi",
-};
+}, ["director","manager","admin","teacher","student"]);
 /** Roles whose data is pinned to `user.branchId`. */
 export const BRANCH_PINNED: Role[] = ["admin"];
 
@@ -111,7 +112,7 @@ export type NavIcon =
   | "home" | "calendar" | "check" | "users" | "user-plus" | "layers" | "book" | "teacher" | "door" | "wallet" | "alert" | "sheet"
   | "chart" | "settings" | "shield" | "building" | "log" | "file" | "star" | "clipboard";
 
-export const NAVIGATION: Record<Role, NavGroup[]> = {
+export const NAVIGATION: Record<Role, NavGroup[]> = tmap({
   director: [
     { items: [{ label: "Bosh sahifa", href: "/dashboard", icon: "home" }] },
     { label: "Moliya", items: [
@@ -170,7 +171,7 @@ export const NAVIGATION: Record<Role, NavGroup[]> = {
       { label: "Kurslarim", href: "/my/courses", icon: "book" },
     ] },
   ],
-};
+}, ["label"]);
 
 /** Roles whose primary device is a phone: bottom tab bar instead of a sidebar on small screens. */
 export const MOBILE_FIRST: Role[] = ["student"];

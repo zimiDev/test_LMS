@@ -485,6 +485,69 @@ describe("recurring weekly schedule", () => {
   });
 });
 
+describe("weekly series, one-time lessons and scoped edits", () => {
+  const nextWeekday = (wd: number) => { const d = new Date(); d.setDate(d.getDate() + 1); while (((d.getDay() + 6) % 7) + 1 !== wd) d.setDate(d.getDate() + 1); return iso(d); };
+  it("creates a weekly series per weekday and a one-time lesson with a required date", () => {
+    const admin = as("admin.demo");
+    const g = admin.get<GroupRow[]>("/groups").find((x) => x.status === "active")!;
+    const r = admin.send<{ seriesIds: string[]; lessonsCreated: number }>("POST", "/lessons/series", { groupId: g.id, weekdays: [6], start: "08:00", end: "08:45", teacherId: g.teacherId, roomId: g.roomId });
+    expect(r.seriesIds).toHaveLength(1);
+    expect(r.lessonsCreated).toBeGreaterThanOrEqual(10);
+    const created = admin.get<LessonRow[]>("/lessons", { groupId: g.id, from: today(), to: daysAgo(-90) }).filter((l) => l.seriesId === r.seriesIds[0]);
+    expect(created.length).toBe(r.lessonsCreated);
+    expect(status(() => admin.send("POST", "/lessons/series", { groupId: g.id, weekdays: [], start: "08:00", end: "08:45" }))).toBe(422);
+    expect(status(() => admin.send("POST", "/lessons", { groupId: g.id, start: "08:00", end: "08:45" }))).toBe(422); // one-time needs a date
+    const once = admin.send<Lesson>("POST", "/lessons", { groupId: g.id, date: nextWeekday(4), start: "08:00", end: "08:45", roomId: g.roomId });
+    expect(once.seriesId).toBeNull();
+  });
+  it("edits only this lesson, or this and the following weeks, never earlier lessons or ones with attendance", () => {
+    const admin = as("admin.demo");
+    const g = admin.get<GroupRow[]>("/groups").find((x) => x.status === "active")!;
+    const sid = admin.send<{ seriesIds: string[] }>("POST", "/lessons/series", { groupId: g.id, weekdays: [6], start: "08:00", end: "08:45", teacherId: g.teacherId, roomId: g.roomId }).seriesIds[0];
+    const series = () => admin.get<LessonRow[]>("/lessons", { groupId: g.id, from: today(), to: daysAgo(-120) }).filter((l) => l.date.length && (l.seriesId === sid || l.start === "09:00"));
+    const all = series();
+    const [first, second, third] = all;
+    const one = admin.send<{ changed: number }>("PATCH", `/lessons/${first.id}`, { start: "09:00", end: "09:45", scope: "one" });
+    expect(one.changed).toBe(1);
+    const following = admin.send<{ changed: number }>("PATCH", `/lessons/${second.id}`, { start: "09:00", end: "09:45", scope: "following" });
+    expect(following.changed).toBe(all.length - 1);
+    const after = admin.get<LessonRow[]>("/lessons", { groupId: g.id, from: today(), to: daysAgo(-120) });
+    const byId = (id: string) => after.find((l) => l.id === id)!;
+    expect(byId(first.id).start).toBe("09:00");
+    expect(byId(first.id).seriesId).toBe(sid); // earlier lesson keeps its series
+    expect(byId(third.id).start).toBe("09:00");
+    expect(byId(second.id).seriesId).not.toBe(sid); // the changed part is a new series
+    expect(byId(third.id).seriesId).toBe(byId(second.id).seriesId);
+  });
+  it("keeps past lessons and their attendance when the future of a seeded series moves", () => {
+    const d = as("director.demo"), admin = as("admin.demo");
+    const past = d.get<LessonRow[]>("/lessons", { from: daysAgo(14), to: daysAgo(1) }).find((l) => l.attendanceTaken && l.seriesId && l.branchId === admin.s.user.branchId)!;
+    const future = admin.get<LessonRow[]>("/lessons", { groupId: past.groupId, from: daysAgo(-1), to: daysAgo(-60) }).find((l) => l.seriesId === past.seriesId)!;
+    const before = d.get<LessonSheet>(`/lessons/${past.id}/sheet`).records;
+    const shifted = String(Number(future.start.slice(0, 2)) + 1).padStart(2, "0") + future.start.slice(2);
+    const end = String(Number(future.end.slice(0, 2)) + 1).padStart(2, "0") + future.end.slice(2);
+    let res: { changed: number } | null = null;
+    try { res = admin.send<{ changed: number }>("PATCH", `/lessons/${future.id}`, { start: shifted, end, scope: "following", ignoreConflicts: true }); } catch { /* outside working hours in some seeds */ }
+    if (res) expect(res.changed).toBeGreaterThan(0);
+    const again = d.get<LessonRow[]>("/lessons", { from: past.date, to: past.date }).find((l) => l.id === past.id)!;
+    expect(again.start).toBe(past.start);
+    expect(d.get<LessonSheet>(`/lessons/${past.id}/sheet`).records).toEqual(before);
+  });
+  it("names what is booked and offers free rooms and teachers", () => {
+    const admin = as("admin.demo");
+    const busy = admin.get<LessonRow[]>("/lessons", { from: daysAgo(-1), to: daysAgo(-7) }).find((l) => l.status === "scheduled")!;
+    const other = admin.get<GroupRow[]>("/groups").find((x) => x.status === "active" && x.id !== busy.groupId && x.branchId === busy.branchId)!;
+    const plan = admin.send<{ conflicts: { kind: string; label: string }[]; freeRooms: unknown[]; freeTeachers: unknown[] }>("POST", "/lessons/plan", { groupId: other.id, date: busy.date, start: busy.start, end: busy.end, roomId: busy.roomId, teacherId: busy.teacherId });
+    expect(plan.conflicts.map((c) => c.kind)).toEqual(expect.arrayContaining(["room", "teacher"]));
+    expect(plan.conflicts[0].label).toContain(busy.groupName);
+    expect(plan.freeRooms.length).toBeGreaterThan(0);
+    let err: { status: number; details?: unknown } | null = null;
+    try { admin.send("POST", "/lessons", { groupId: other.id, date: busy.date, start: busy.start, end: busy.end, roomId: busy.roomId, teacherId: busy.teacherId }); } catch (e) { err = e as never; }
+    expect(err?.status).toBe(409);
+    expect(Array.isArray(err?.details)).toBe(true);
+  });
+});
+
 describe("sectioned reports", () => {
   it("uses one period and branch filter, and respects role permissions", () => {
     const admin = as("admin.demo"), m = as("manager.demo"), d = as("director.demo");

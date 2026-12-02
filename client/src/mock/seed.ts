@@ -41,7 +41,7 @@ export interface MockDb {
   monthEndRuns: string[];
 }
 
-export const MOCK_DB_VERSION = 4;
+export const MOCK_DB_VERSION = 5;
 export const DEMO_PASSWORD = "demo1234";
 
 function mulberry32(seed: number) {
@@ -228,6 +228,7 @@ export function buildSeed(now = new Date()): MockDb {
         id: `l-${lessons.length + 1}`, groupId: group.id, courseId: group.courseId, branchId: group.branchId, teacherId: group.teacherId, roomId: group.roomId,
         date, start: group.startTime, end, topic: !holiday && (past || d <= addDays(today, 3)) ? topics[t % topics.length] : "", homework: past && !holiday ? pick(HOMEWORK) : "",
         status: holiday ? "cancelled" : past ? "done" : "scheduled", cancelReason: holiday ? `Bayram: ${holiday.name}` : "", attendanceTaken: false,
+        seriesId: `s-${group.id}-${isoWeekday(d)}`,
       };
       const daysAgo = Math.round((today.getTime() - d.getTime()) / 86400000);
       if (past && !holiday && !(daysAgo <= 2 && ["g-speak", "g-ielts", "g-a1b"].includes(group.id))) {
@@ -247,7 +248,7 @@ export function buildSeed(now = new Date()): MockDb {
   const cancel = lessons.find((l) => l.groupId === "g-kids" && l.status === "done" && l.date < todayIso && l.date >= isoDate(addDays(today, -7)));
   if (cancel) { cancel.status = "cancelled"; cancel.cancelReason = "Ustoz kasal"; cancel.attendanceTaken = false; delete attendance[cancel.id]; }
   const wed = addDays(today, ((3 - isoWeekday(today) + 7) % 7) || 7);
-  lessons.push({ id: `l-${lessons.length + 1}`, groupId: "g-ielts", courseId: "c-ielts", branchId: "b-chi", teacherId: "t-karimova", roomId: "r-103", date: isoDate(wed), start: "14:00", end: "15:30", topic: "Qo'shimcha dars: Mock test", homework: "", status: "scheduled", cancelReason: "", attendanceTaken: false });
+  lessons.push({ id: `l-${lessons.length + 1}`, groupId: "g-ielts", courseId: "c-ielts", branchId: "b-chi", teacherId: "t-karimova", roomId: "r-103", date: isoDate(wed), start: "14:00", end: "15:30", topic: "Qo'shimcha dars: Mock test", homework: "", status: "scheduled", cancelReason: "", attendanceTaken: false, seriesId: null });
 
   const applications: Application[] = [
     { id: "a-1", fullName: "Xasanova Gulnoza", phone: "+998 90 777 12 34", courseId: "c-eng", branchId: "b-chi", preferredTime: "Se, Pa kechqurun", source: "Instagram", createdAt: addDays(today, -2).toISOString(), status: "new" },

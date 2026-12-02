@@ -1,4 +1,5 @@
-/**
+
+import { tl } from "@/lib/i18n";/**
  * Simple one-sheet export for list screens (students, payments, debts…).
  * Uses exceljs, the same library as the accounting workbook, so the app ships
  * one spreadsheet library. Header row is bold and frozen, with an autofilter.
@@ -6,10 +7,10 @@
 export type WorksheetRows = (string | number | null)[][];
 
 /** `preamble`: optional lines above the table (report title, period, branch, totals) so the file says what it contains. */
-export async function downloadWorksheet(rows: WorksheetRows, fileName: string, sheetName = "Ro'yxat", preamble: WorksheetRows = []) {
+export async function downloadWorksheet(rows: WorksheetRows, fileName: string, sheetName = tl("Ro'yxat"), preamble: WorksheetRows = []) {
   const { default: ExcelJS } = await import("exceljs");
   const wb = new ExcelJS.Workbook();
-  wb.creator = "Kingdom Education LMS";
+  wb.creator = tl("Kingdom Education LMS");
   const top = preamble.length;
   const ws = wb.addWorksheet(sheetName.replace(/[\\/?*[\]:]/g, " ").slice(0, 31), { views: [{ state: "frozen", ySplit: top + 1 }] });
   preamble.forEach((r) => ws.addRow(r.map((v) => (v === null || v === undefined ? "" : v))));

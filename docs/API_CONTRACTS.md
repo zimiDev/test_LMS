@@ -10,6 +10,8 @@ The LMS frontend is complete and runs against an in-browser mock (`client/src/mo
 | `client/src/api/client.ts` | The interchangeable adapter: mock when `VITE_API_BASE_URL` is empty, `fetch` otherwise |
 | `client/src/domain/billing.ts` | Reference billing engine — port 1:1 (tests: `billing.test.ts`) |
 | `client/src/mock/server.ts`, `mock/accounting.ts` | Reference behaviour: validation, scoping, locking, workbook |
+
+**Language.** Every request carries `Accept-Language: uz` (default) or `ru`. Human-readable texts the server produces — error `message`s, report section titles and card labels, accounting sheet titles and column labels, conflict labels — must be in that language; codes, IDs, statuses and stored data (names, titles, topics) are returned unchanged. The mock does the same from the interface language.
 | `client/src/mock/workflows.test.ts` | Executable contract tests — port them to the backend suite |
 | `docs/BUSINESS_RULES.md`, `docs/ROLE_PERMISSIONS.md` | Rules and authorization the server must enforce |
 
@@ -117,7 +119,10 @@ Persistence requirements: reports are immutable snapshots once approved (store t
 | PATCH | `/groups/{id}`, POST `/groups/{id}/close` | |
 | PUT | `/groups/{id}/schedule` | `groups.write` or `lessons.write` — recurring weekly pattern `{ days, startTime, endTime, roomId, ignoreConflicts? }`, group teacher, no dates. Replaces lessons from tomorrow without attendance, regenerates 12 weeks → `{ group, lessonsCreated, lessonsRemoved }`; `409` with `Conflict[]` naming the colliding lesson (`date, start, end, label`) |
 | GET | `/lessons?from=&to=&groupId=&teacherId=&status=&branchId=` | `LessonRow[]` |
-| POST, PATCH | `/lessons`, `/lessons/{id}` | `422` outside working hours or on a holiday; `409` conflicts unless `ignoreConflicts` |
+| POST | `/lessons` | one-time lesson: `{ groupId, date (required), start, end, roomId, teacherId? }` → `Lesson` with `seriesId: null`. `422` outside working hours, on a holiday or without a date; `409` with `details: Conflict[]` unless `ignoreConflicts` |
+| POST | `/lessons/series` | `lessons.write` — weekly recurring: `{ groupId, weekdays[1..7], start, end, teacherId, roomId, ignoreConflicts? }`, no dates. One series per weekday from its next occurrence, 12 weeks, skipping holidays and closed days → `{ seriesIds, lessonsCreated }`; `409` with `details: Conflict[]` |
+| POST | `/lessons/plan` | dry run for the form: `{ groupId?, lessonId?, scope?, date? \| weekdays?, start, end, roomId?, teacherId? }` → `PlanCheck { conflicts, lessons, freeRooms[], freeTeachers[] }` (free rooms/teachers only when the room/teacher is booked) |
+| PATCH | `/lessons/{id}` | `{ date?, start?, end?, roomId?, teacherId?, scope?: "one" \| "following", ignoreConflicts? }` → `Lesson & { changed }`. `following` changes this lesson and the later lessons of its `seriesId` that have no attendance (a date change shifts them by the same days) and gives them a new `seriesId`; earlier lessons and lessons with attendance are never touched. `422`/`409` as above |
 | POST | `/lessons/{id}/cancel`, `/lessons/{id}/restore`, `/lessons/check` | |
 | GET, PUT | `/lessons/{id}/sheet` | GET: own lesson (teacher) or `attendance.read`; PUT: `attendance.write` on own lesson, window lesson date … + `attendanceEditDays`. Pilot: grades, topic and homework in the body are ignored (no `grades.write`/`lessons.content`); existing values are kept |
 

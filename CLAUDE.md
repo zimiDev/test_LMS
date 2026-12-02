@@ -28,9 +28,15 @@ The complete, independently deployable **LMS frontend** for Kingdom Education: a
 - Money is integer so'm. Show it with `fmt.money` / `<Money>`; input with `<MoneyInput>`.
 - Permissions: `client/src/app/permissions.ts`. Routes: `app/routes.ts` (navigation hides what a role cannot open). Finance UI checks `can("finance.read")`; the mock also redacts finance keys for roles without it.
 - After writes, `useApiMutation` always refreshes dashboards, accounts, debts, finance and reports; pass `MONEY` for money writes.
-- Uzbek Latin only. Never `Intl` for Uzbek dates — use `client/src/lib/format.ts` (`fmt.*` in kit).
+- Two interface languages: **Uzbek Latin (default) and Russian** (v2.3). Every user-facing string is written in Uzbek and wrapped: `tl("…")` (string), `tlx("… {0} …", node)` (JSX), `tmap(...)` for module-level label maps — all in `client/src/lib/i18n.ts`. Russian texts live in `lib/i18n.ru.ts`, keyed by the Uzbek text; plurals `{0|урок|урока|уроков}`. Stored data (names, titles, topics, notes) is never translated; status codes and IDs stay; only labels go through `tl`. The choice is a cookie (`kingdom_lang`), switched on the login page and in the header; switching re-renders in place (forms keep their values) and refetches API labels. Never `Intl` for dates — `client/src/lib/format.ts` (`fmt.*` in kit) formats both languages.
 - Brand: purple `#641C6C`, gold `#E8B040` (marks only). Logo `attached_assets/kingdom-logo.png`.
 - Excel: `exceljs`, lazy-loaded (`lib/accountingExcel.ts`, `lib/excel.ts`). Do not add SheetJS back (vulnerable 0.18.x).
+
+## Languages (v2.3, 2026-12-02)
+
+- New text: write it in Uzbek inside `tl()`/`tlx()` and add the Russian line to `lib/i18n.ru.ts`. A text without a Russian entry shows in Uzbek and is listed in `window.__i18nMissing`.
+- `node scripts/ui-check.mjs <dir> --lang ru` renders every role × size in Russian and reports untranslated words (words not found in stored data), missing keys, raw `{0}` placeholders and clipped labels; the `i18n:` workflow checks switching inside open forms and dialogs, reload, sign-in and sign-out.
+- The mock API answers in the current language (errors, report sections, Excel sheet titles and columns).
 
 ## Pilot simplification (v2.2, 2026-12-02)
 
@@ -63,6 +69,8 @@ npm run build        # dist/public — static, deploy anywhere
 node scripts/ui-check.mjs <outDir> [--quick]   # Playwright/Edge: all roles × sizes, workflows, measured tasks,
                                                # Excel file check, manager money-leak check, dead-button sweep, performance
 node scripts/ui-check.mjs <outDir> --perf-only --dist <buildDir>   # timings of another build (before/after)
+node scripts/ui-check.mjs <outDir> --lang ru [--quick]             # every screen in Russian + translation checks
+node scripts/ui-check.mjs <outDir> --only <regex>                  # just the matching workflows
 ```
 
 The user requires browser-verified UI: after UI changes run `npm run build` then the ui-check script and look at the screenshots/report before saying it works.

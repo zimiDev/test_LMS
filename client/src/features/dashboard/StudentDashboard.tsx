@@ -5,6 +5,7 @@ import { useSession } from "@/app/auth";
 import { EmptyState, ErrorState, Kpi, Page, PageHeader, Panel, Skeleton, fmt, shiftIso, todayIso } from "@/components/kit";
 import { Badge } from "@/components/ui/badge";
 
+import { tl, tlx } from "@/lib/i18n";
 export default function StudentDashboard() {
   const { user } = useSession();
   const today = todayIso();
@@ -18,38 +19,38 @@ export default function StudentDashboard() {
 
   return (
     <Page className="max-w-3xl">
-      <PageHeader title={`Salom, ${user.fullName.split(" ")[1] ?? user.fullName}`} subtitle={<span>{fmt.weekdayFirst(today)}</span>} />
+      <PageHeader title={tl("Salom, {0}", user.fullName.split(" ")[1] ?? user.fullName)} subtitle={<span>{fmt.weekdayFirst(today)}</span>} />
       {progress.error ? <ErrorState error={progress.error} onRetry={() => progress.refetch()} /> : (
         <>
-          <section aria-label="Keyingi dars" className="rounded-lg border-2 border-gold bg-card p-4">
+          <section aria-label={tl("Keyingi dars")} className="rounded-lg border-2 border-gold bg-card p-4">
             {lessons.isLoading ? <Skeleton className="h-12" /> : next ? (
               <>
-                <Badge variant="gold">Keyingi dars · {next.date === today ? "bugun" : fmt.weekday(next.date)}</Badge>
+                <Badge variant="gold">{tlx("Keyingi dars · {0}", next.date === today ? tl("bugun") : fmt.weekday(next.date))}</Badge>
                 <b className="mt-2 block text-lg">{next.courseName} — {next.start}</b>
                 <span className="text-[13px] text-muted-foreground">{next.roomName} · {next.teacherName}{next.topic ? ` · ${next.topic}` : ""}</span>
               </>
-            ) : <span className="text-muted-foreground">Yaqin 2 haftada dars yo'q</span>}
+            ) : <span className="text-muted-foreground">{tl("Yaqin 2 haftada dars yo'q")}</span>}
           </section>
-          <Link href="/my/payments" className="block rounded-lg border bg-card p-4 hover:border-primary/40" aria-label="To'lovlarim">
+          <Link href="/my/payments" className="block rounded-lg border bg-card p-4 hover:border-primary/40" aria-label={tl("To'lovlarim")}>
             {!account.data ? <Skeleton className="h-10" /> : account.data.debt > 0 ? (
               <span className="flex flex-col gap-1">
-                <span className="text-[13px] text-muted-foreground">To'lov</span>
+                <span className="text-[13px] text-muted-foreground">{tl("To'lov")}</span>
                 <b className={account.data.overdue > 0 ? "num text-xl text-destructive" : "num text-xl"}>{fmt.money(account.data.debt)}</b>
-                <span className="text-[13px]">{account.data.overdue > 0 ? <span className="font-semibold text-destructive">Muddati {account.data.overdueDays} kun o'tgan</span> : account.data.nextDueDate ? <>To'lash muddati: <b>{fmt.date(account.data.nextDueDate)}</b></> : null}</span>
+                <span className="text-[13px]">{account.data.overdue > 0 ? <span className="font-semibold text-destructive">{tlx("Muddati {0} kun o'tgan", account.data.overdueDays)}</span> : account.data.nextDueDate ? <>{tl("To'lash muddati:")}{" "}<b>{fmt.date(account.data.nextDueDate)}</b></> : null}</span>
               </span>
             ) : (
               <span className="flex flex-col gap-1">
-                <span className="text-[13px] text-muted-foreground">To'lov</span>
-                <b className="text-success">Qarzingiz yo'q{account.data.credit > 0 && ` · avans ${fmt.money(account.data.credit)}`}</b>
-                {account.data.nextDueDate && <span className="text-[13px]">Keyingi to'lov: <b>{fmt.date(account.data.nextDueDate)}</b> · <span className="num">{fmt.money(account.data.nextDueAmount)}</span></span>}
+                <span className="text-[13px] text-muted-foreground">{tl("To'lov")}</span>
+                <b className="text-success">{tlx("Qarzingiz yo'q{0}", account.data.credit > 0 && tl(" · avans {0}", fmt.money(account.data.credit)))}</b>
+                {account.data.nextDueDate && <span className="text-[13px]">{tl("Keyingi to'lov:")}{" "}<b>{fmt.date(account.data.nextDueDate)}</b> · <span className="num">{fmt.money(account.data.nextDueAmount)}</span></span>}
               </span>
             )}
           </Link>
-          <Kpi label="Davomat" value={p ? fmt.pct(att.length ? Math.round(att.reduce((a, b) => a + b, 0) / att.length) : null) : "…"} href="/my/attendance" />
-          <Panel title="Kurslarim" actions={<Link href="/my/courses" className="text-[13px] font-semibold text-primary">Batafsil</Link>}>
+          <Kpi label={tl("Davomat")} value={p ? fmt.pct(att.length ? Math.round(att.reduce((a, b) => a + b, 0) / att.length) : null) : "…"} href="/my/attendance" />
+          <Panel title={tl("Kurslarim")} actions={<Link href="/my/courses" className="text-[13px] font-semibold text-primary">{tl("Batafsil")}</Link>}>
             {!p ? <div className="p-4"><Skeleton /></div> : (
               <ul className="divide-y text-[13px]">{p.courses.filter((c) => c.enrollment.status !== "terminated").map((c) => (
-                <li key={c.enrollment.id} className="flex items-center justify-between gap-2 px-4 py-3"><span><b>{c.courseName}</b><br /><span className="text-muted-foreground">{c.groupName} · {c.teacherName}</span></span><span className="num text-right text-xs text-muted-foreground">davomat {fmt.pct(c.attendanceRate)}</span></li>
+                <li key={c.enrollment.id} className="flex items-center justify-between gap-2 px-4 py-3"><span><b>{c.courseName}</b><br /><span className="text-muted-foreground">{c.groupName} · {c.teacherName}</span></span><span className="num text-right text-xs text-muted-foreground">{tl("davomat {0}", fmt.pct(c.attendanceRate))}</span></li>
               ))}</ul>
             )}
           </Panel>

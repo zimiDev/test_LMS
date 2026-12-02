@@ -13,6 +13,7 @@ import type {
   Adjustment, BalanceSummary, BillingSettings, BillingVersion, Discount, Enrollment, EnrollmentBilling, FreezePeriod, Money, Obligation, Payment,
 } from "@/api/contracts";
 
+import { tl } from "@/lib/i18n";
 // ---- dates (local calendar dates as YYYY-MM-DD strings) ---------------------------
 const pad = (n: number) => String(n).padStart(2, "0");
 export const toIso = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -205,6 +206,6 @@ export function studentAccount(enrollments: (Enrollment & { billing: EnrollmentB
 
 /** Human description of the payment schedule, for registration and the student card. */
 export function scheduleText(mode: EnrollmentBilling["mode"], startDate: string, s: BillingSettings) {
-  if (mode === "enrollment") return `Har oyning ${Number(startDate.slice(8, 10))}-sanasida (kursga yozilgan kun bo'yicha)`;
-  return `Har oyning ${s.calendarDueDay}-sanasida (kalendar oy bo'yicha)${s.firstCalendarMonth === "prorated" ? "; birinchi oy qolgan kunlar uchun" : ""}`;
+  if (mode === "enrollment") return tl("Har oyning {0}-sanasida (kursga yozilgan kun bo'yicha)", Number(startDate.slice(8, 10)));
+  return tl("Har oyning {0}-sanasida (kalendar oy bo'yicha){1}", s.calendarDueDay, s.firstCalendarMonth === "prorated" ? tl("; birinchi oy qolgan kunlar uchun") : "");
 }

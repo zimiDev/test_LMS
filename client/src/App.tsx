@@ -1,4 +1,4 @@
-import { Suspense, lazy } from "react";
+import { Suspense, lazy, useEffect } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Redirect, Route, Switch, useLocation } from "wouter";
 import { queryClient } from "@/api/hooks";
@@ -12,15 +12,16 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ShieldOff } from "lucide-react";
 
+import { tl, getLang, useLang } from "@/lib/i18n";
 const LoginPage = lazy(() => import("@/features/auth/LoginPage"));
 
 function Forbidden() {
   const [, navigate] = useLocation();
-  return <EmptyState icon={ShieldOff} title="Bu sahifa sizning rolingiz uchun emas" text="Agar bu xato bo'lsa, tizim administratoriga murojaat qiling." action={<Button variant="outline" onClick={() => navigate("/")}>Bosh sahifaga</Button>} />;
+  return <EmptyState icon={ShieldOff} title={tl("Bu sahifa sizning rolingiz uchun emas")} text={tl("Agar bu xato bo'lsa, tizim administratoriga murojaat qiling.")} action={<Button variant="outline" onClick={() => navigate("/")}>{tl("Bosh sahifaga")}</Button>} />;
 }
 function NotFound() {
   const [, navigate] = useLocation();
-  return <EmptyState title="Sahifa topilmadi" action={<Button variant="outline" onClick={() => navigate("/")}>Bosh sahifaga</Button>} />;
+  return <EmptyState title={tl("Sahifa topilmadi")} action={<Button variant="outline" onClick={() => navigate("/")}>{tl("Bosh sahifaga")}</Button>} />;
 }
 
 function AuthenticatedApp() {
@@ -50,7 +51,11 @@ function Root() {
   return <AuthenticatedApp />;
 }
 
+// Changing the language re-renders the whole tree in place (forms keep their state) and refetches API labels.
+let shownLang = getLang();
 export default function App() {
+  const lang = useLang();
+  useEffect(() => { if (lang !== shownLang) { shownLang = lang; void queryClient.invalidateQueries(); } }, [lang]);
   return (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider delayDuration={300}>

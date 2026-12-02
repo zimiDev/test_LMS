@@ -1,11 +1,12 @@
 /** Pure scheduling helpers for the timetable (no React). */
 import type { ConflictKind, LessonRow } from "@/api/contracts";
 
+import { tl, tmap } from "@/lib/i18n";
 export const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 export const toTime = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 export const isoOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
-export const KIND_LABEL: Record<ConflictKind, string> = { teacher: "Ustoz band", room: "Xona band", group: "Guruh band" };
+export const KIND_LABEL: Record<ConflictKind, string> = tmap({ teacher: "Ustoz band", room: "Xona band", group: "Guruh band" }, ["teacher","room","group"]);
 
 export type Candidate = Pick<LessonRow, "id" | "date" | "start" | "end" | "teacherId" | "roomId" | "groupId">;
 export type Clash = { kind: ConflictKind; other: LessonRow };
@@ -61,9 +62,9 @@ export function suggestions(l: LessonRow, all: LessonRow[], rooms: { id: string;
     const c = { ...l, date, start: toTime(startMin), end: toTime(startMin + dur), roomId };
     if (free(c) && !out.some((o) => o.patch.date === date && o.patch.start === c.start && o.patch.roomId === roomId)) out.push({ label: `${date}|${c.start}–${c.end}`, note, patch: { date, start: c.start, end: c.end, roomId } });
   };
-  rooms.filter((r) => r.branchId === l.branchId && r.id !== l.roomId && r.active && !r.online).forEach((r) => tryAdd(l.date, toMin(l.start), r.id, `Boshqa xona: ${r.name}`));
-  [60, -60, 120, -120, 180].forEach((d) => tryAdd(l.date, toMin(l.start) + d, l.roomId, "Shu kun, shu xona"));
-  weekDates.filter((d) => d !== l.date).forEach((d) => tryAdd(d, toMin(l.start), l.roomId, "Shu vaqt, boshqa kun"));
+  rooms.filter((r) => r.branchId === l.branchId && r.id !== l.roomId && r.active && !r.online).forEach((r) => tryAdd(l.date, toMin(l.start), r.id, tl("Boshqa xona: {0}", r.name)));
+  [60, -60, 120, -120, 180].forEach((d) => tryAdd(l.date, toMin(l.start) + d, l.roomId, tl("Shu kun, shu xona")));
+  weekDates.filter((d) => d !== l.date).forEach((d) => tryAdd(d, toMin(l.start), l.roomId, tl("Shu vaqt, boshqa kun")));
   return out;
 }
 

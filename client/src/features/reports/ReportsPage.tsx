@@ -18,7 +18,8 @@ import { Input } from "@/components/ui/input";
 import { useBranches } from "@/features/shared/refs";
 import { cn } from "@/lib/utils";
 
-const SECTIONS: { key: ReportSectionKey; label: string; needs: Permission[] }[] = [
+import { tl, tlx, tmap } from "@/lib/i18n";
+const SECTIONS: { key: ReportSectionKey; label: string; needs: Permission[] }[] = tmap([
   { key: "students", label: "O'quvchilar va yozilishlar", needs: [] },
   { key: "courses", label: "Kurslar va guruhlar", needs: [] },
   { key: "lessons", label: "Jadval va o'tilgan darslar", needs: [] },
@@ -26,7 +27,7 @@ const SECTIONS: { key: ReportSectionKey; label: string; needs: Permission[] }[] 
   { key: "payments", label: "To'lovlar", needs: ["finance.read"] },
   { key: "debts", label: "Qarzlar", needs: ["finance.read"] },
   { key: "expenses", label: "Xarajatlar", needs: ["finance.read"] },
-];
+], ["label"]);
 type Preset = "month" | "last" | "30" | "custom";
 
 function periodOf(preset: Preset, from: string, to: string) {
@@ -71,7 +72,7 @@ export default function ReportsPage() {
   const branchId = network ? state.branch : session?.user.branchId ?? "";
   const r = useApi(["reports", "section", section, from, to, branchId], () => api.reports.section(section, { from, to, branchId: branchId || undefined }), { enabled: from <= to });
   const branchName = branches.find((b) => b.id === (r.data?.branchId ?? branchId))?.name;
-  const scopeText = branchName ? `${branchName} filiali` : "Barcha filiallar";
+  const scopeText = branchName ? tl("{0} filiali", branchName) : tl("Barcha filiallar");
   const label = sections.find((s) => s.key === section)!.label;
 
   const exportRows = async (rep: SectionReport) => {
@@ -79,31 +80,31 @@ export default function ReportsPage() {
     const header = rep.columns.map((c) => c.label);
     const body = rep.rows.map((row) => rep.columns.map((c) => row[c.key] ?? null));
     await downloadWorksheet([header, ...body], `${section}-${from}-${to}.xlsx`, label, [
-      [label], [`Davr: ${fmt.date(from)} – ${fmt.date(to)}`], [`Filial: ${scopeText}`],
+      [label], [tl("Davr: {0} – {1}", fmt.date(from), fmt.date(to))], [tl("Filial: {0}", scopeText)],
       ...rep.cards.map((c) => [c.label, c.value ?? "—"] as (string | number)[]), [],
     ]);
   };
 
   return (
     <Page>
-      <PageHeader title="Hisobotlar" subtitle={`${fmt.date(from)} – ${fmt.date(to)} · ${scopeText}`}
-        actions={r.data && !r.data.missingSource && <Button variant="outline" onClick={() => exportRows(r.data!)} disabled={!r.data.rows.length}><Download />Excel</Button>} />
-      <nav aria-label="Hisobot bo'limlari" className="-mx-3 flex gap-1.5 overflow-x-auto px-3 pb-1 md:mx-0 md:flex-wrap md:px-0">
+      <PageHeader title={tl("Hisobotlar")} subtitle={`${fmt.date(from)} – ${fmt.date(to)} · ${scopeText}`}
+        actions={r.data && !r.data.missingSource && <Button variant="outline" onClick={() => exportRows(r.data!)} disabled={!r.data.rows.length}><Download />{tl("Excel")}</Button>} />
+      <nav aria-label={tl("Hisobot bo'limlari")} className="-mx-3 flex gap-1.5 overflow-x-auto px-3 pb-1 md:mx-0 md:flex-wrap md:px-0">
         {sections.map((s) => (
           <button key={s.key} type="button" aria-current={s.key === section ? "page" : undefined} onClick={() => setState({ section: s.key })}
             className={cn("h-9 shrink-0 rounded-md border px-3 text-[13px] font-semibold hover:bg-muted pointer-coarse:h-10", s.key === section && "border-primary bg-primary text-primary-foreground hover:bg-primary")}>{s.label}</button>
         ))}
       </nav>
       <div role="search" className="flex flex-wrap items-end gap-2">
-        <Segmented<Preset> label="Davr" value={state.period as Preset} onChange={(v) => setState({ period: v })}
-          options={[{ value: "month", label: "Shu oy" }, { value: "last", label: "O'tgan oy" }, { value: "30", label: "30 kun" }, { value: "custom", label: "Tanlash" }]} />
+        <Segmented<Preset> label={tl("Davr")} value={state.period as Preset} onChange={(v) => setState({ period: v })}
+          options={[{ value: "month", label: tl("Shu oy") }, { value: "last", label: tl("O'tgan oy") }, { value: "30", label: tl("30 kun") }, { value: "custom", label: tl("Tanlash") }]} />
         {state.period === "custom" && <>
-          <label className="flex flex-col gap-1 text-xs text-muted-foreground">Dan<Input type="date" className="h-9 w-[150px]" value={from} max={to} onChange={(e) => setState({ from: e.target.value })} /></label>
-          <label className="flex flex-col gap-1 text-xs text-muted-foreground">Gacha<Input type="date" className="h-9 w-[150px]" value={to} min={from} onChange={(e) => setState({ to: e.target.value })} /></label>
+          <label className="flex flex-col gap-1 text-xs text-muted-foreground">{tl("Dan")}<Input type="date" className="h-9 w-[150px]" value={from} max={to} onChange={(e) => setState({ from: e.target.value })} /></label>
+          <label className="flex flex-col gap-1 text-xs text-muted-foreground">{tl("Gacha")}<Input type="date" className="h-9 w-[150px]" value={to} min={from} onChange={(e) => setState({ to: e.target.value })} /></label>
         </>}
-        {network && <FilterSelect label="Filial" value={state.branch} onChange={(v) => setState({ branch: v })} allLabel="Barcha filiallar" options={branches.map((b) => ({ value: b.id, label: b.name }))} />}
+        {network && <FilterSelect label={tl("Filial")} value={state.branch} onChange={(v) => setState({ branch: v })} allLabel={tl("Barcha filiallar")} options={branches.map((b) => ({ value: b.id, label: b.name }))} />}
       </div>
-      {from > to ? <p role="alert" className="text-[13px] text-destructive">Davr boshi oxiridan keyin bo'lmasin.</p>
+      {from > to ? <p role="alert" className="text-[13px] text-destructive">{tl("Davr boshi oxiridan keyin bo'lmasin.")}</p>
         : r.error ? <ErrorState error={r.error} onRetry={() => r.refetch()} />
         : !r.data ? <div className="flex flex-col gap-3"><Skeleton className="h-20" /><Skeleton className="h-64" /></div>
         : <SectionView rep={r.data} label={label} onBranch={network && !state.branch ? (id) => setState({ branch: id }) : undefined} />}
@@ -117,7 +118,7 @@ function SectionView({ rep, label, onBranch }: { rep: SectionReport; label: stri
   if (rep.missingSource) {
     return (
       <div className="flex items-start gap-3 rounded-lg border bg-muted/40 p-4 text-[13px]"><Info className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden />
-        <span><b className="block text-[15px]">{label}: ma'lumot manbasi yo'q</b>{rep.missingSource}</span></div>
+        <span><b className="block text-[15px]">{tlx("{0}: ma'lumot manbasi yo'q", label)}</b>{rep.missingSource}</span></div>
     );
   }
   return (
@@ -132,13 +133,13 @@ function SectionView({ rep, label, onBranch }: { rep: SectionReport; label: stri
         ))}
       </div>
       {rep.branches && (
-        <Panel title="Filiallar bo'yicha" actions={onBranch && <span className="text-xs text-muted-foreground">Filialni bosing — faqat shu filial</span>}>
-          <DataTable caption="Filiallar bo'yicha" columns={branchColumns} rows={rep.branches.rows} rowKey={(r) => String(r.branchId)} onRowClick={onBranch ? (r) => onBranch(String(r.branchId)) : undefined} />
+        <Panel title={tl("Filiallar bo'yicha")} actions={onBranch && <span className="text-xs text-muted-foreground">{tl("Filialni bosing — faqat shu filial")}</span>}>
+          <DataTable caption={tl("Filiallar bo'yicha")} columns={branchColumns} rows={rep.branches.rows} rowKey={(r) => String(r.branchId)} onRowClick={onBranch ? (r) => onBranch(String(r.branchId)) : undefined} />
         </Panel>
       )}
       <Panel title={`${label} (${rep.rows.length})`}>
         <DataTable caption={label} columns={columns} rows={rep.rows} rowKey={(r) => String(r.id ?? JSON.stringify(r))} pageSize={50}
-          empty={<EmptyState title="Bu davrda ma'lumot yo'q" text="Davrni yoki filialni o'zgartirib ko'ring." />} />
+          empty={<EmptyState title={tl("Bu davrda ma'lumot yo'q")} text={tl("Davrni yoki filialni o'zgartirib ko'ring.")} />} />
       </Panel>
     </>
   );

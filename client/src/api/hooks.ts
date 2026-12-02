@@ -6,6 +6,7 @@ import { QueryClient, useMutation, useQuery, type QueryKey, type UseQueryOptions
 import { toast } from "@/hooks/use-toast";
 import { ApiError } from "./client";
 
+import { tl } from "@/lib/i18n";
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
@@ -54,7 +55,7 @@ export function useApiMutation<TVars, TResult>(fn: (vars: TVars) => Promise<TRes
     },
     onError: (error, vars) => {
       if (options.onError?.(error, vars)) return;
-      toast({ variant: "destructive", title: "Saqlanmadi", description: error.message });
+      toast({ variant: "destructive", title: tl("Saqlanmadi"), description: error.message });
     },
   });
 }

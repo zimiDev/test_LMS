@@ -22,6 +22,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { uzDate, uzMoney, uzMonth, uzNumber } from "@/lib/format";
 
+import { tl, tmap } from "@/lib/i18n";
 // ---- formatting ------------------------------------------------------------------------
 const parse = (iso: string) => (iso.length === 10 ? new Date(`${iso}T00:00:00`) : new Date(iso));
 export const fmt = {
@@ -52,7 +53,7 @@ export const fmt = {
   /** Noyabr 2026 */
   month: (ym: string) => uzMonth(ym),
 };
-export const WEEKDAYS = ["Du", "Se", "Ch", "Pa", "Ju", "Sh", "Ya"];
+export const WEEKDAYS = tmap(["Du", "Se", "Ch", "Pa", "Ju", "Sh", "Ya"]);
 export const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 export const shiftIso = (iso: string, days: number) => { const d = parse(iso); d.setDate(d.getDate() + days); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 
@@ -119,13 +120,13 @@ export function Panel({ title, actions, children, className, bodyClassName }: { 
 }
 
 // ---- inputs -------------------------------------------------------------------------------
-export function SearchInput({ value, onChange, placeholder = "Qidirish", className, label }: { value: string; onChange: (v: string) => void; placeholder?: string; className?: string; label?: string }) {
+export function SearchInput({ value, onChange, placeholder = tl("Qidirish"), className, label }: { value: string; onChange: (v: string) => void; placeholder?: string; className?: string; label?: string }) {
   return (
     <label className={cn("relative flex w-full items-center sm:w-72", className)}>
       <span className="sr-only">{label ?? placeholder}</span>
       <Search className="pointer-events-none absolute left-3 h-4 w-4 text-muted-foreground" aria-hidden />
       <Input value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} className="h-9 pl-9 pr-8" />
-      {value && <button type="button" onClick={() => onChange("")} className="absolute right-2 rounded p-1 text-muted-foreground hover:text-foreground" aria-label="Tozalash"><X className="h-3.5 w-3.5" /></button>}
+      {value && <button type="button" onClick={() => onChange("")} className="absolute right-2 rounded p-1 text-muted-foreground hover:text-foreground" aria-label={tl("Tozalash")}><X className="h-3.5 w-3.5" /></button>}
     </label>
   );
 }
@@ -168,10 +169,10 @@ export function Field({ label, hint, error, children, required, className, htmlF
 }
 export function Segmented<T extends string>({ value, onChange, options, label }: { value: T; onChange: (v: T) => void; options: { value: T; label: string }[]; label: string }) {
   return (
-    <div role="group" aria-label={label} className="inline-flex rounded-md bg-muted p-[3px]">
+    <div role="group" aria-label={label} className="inline-flex max-w-full overflow-x-auto rounded-md bg-muted p-[3px]">
       {options.map((o) => (
         <button key={o.value} type="button" aria-pressed={value === o.value} onClick={() => onChange(o.value)}
-          className={cn("h-[30px] rounded-[6px] px-3 text-[13px] font-semibold text-muted-foreground transition-colors pointer-coarse:h-10", value === o.value && "bg-card text-primary shadow-sm")}>{o.label}</button>
+          className={cn("h-[30px] shrink-0 whitespace-nowrap rounded-[6px] px-3 text-[13px] font-semibold text-muted-foreground transition-colors pointer-coarse:h-10", value === o.value && "bg-card text-primary shadow-sm")}>{o.label}</button>
       ))}
     </div>
   );
@@ -190,7 +191,7 @@ export function Kpi({ label, value, hint, href, tone }: { label: string; value: 
   return href ? <Link href={href} className={cn(cls, "transition-colors hover:border-primary/40")}>{body}</Link> : <div className={cls}>{body}</div>;
 }
 export function KpiRow({ children }: { children: ReactNode }) {
-  return <section aria-label="Ko'rsatkichlar" className="grid grid-cols-2 gap-3 md:grid-cols-[repeat(auto-fit,minmax(170px,1fr))]">{children}</section>;
+  return <section aria-label={tl("Ko'rsatkichlar")} className="grid grid-cols-2 gap-3 md:grid-cols-[repeat(auto-fit,minmax(170px,1fr))]">{children}</section>;
 }
 export function Meter({ value, max = 100, tone, label }: { value: number | null; max?: number; tone?: "warning"; label?: string }) {
   const width = value === null ? 0 : Math.max(0, Math.min(100, (value / max) * 100));
@@ -200,16 +201,16 @@ export function Avatar({ name, size = "md" }: { name: string; size?: "md" | "lg"
   return <span aria-hidden className={cn("inline-grid shrink-0 place-items-center rounded-full bg-accent font-bold text-accent-foreground", size === "lg" ? "h-12 w-12 text-base" : "h-8 w-8 text-xs")}>{fmt.initials(name)}</span>;
 }
 
-const ENROLLMENT: Record<EnrollmentStatus, [string, BadgeProps["variant"]]> = { active: ["Faol", "success"], frozen: ["Muzlatilgan", "warning"], terminated: ["To'xtatilgan", "secondary"], completed: ["Tugatgan", "default"] };
-const LESSON: Record<LessonStatus, [string, BadgeProps["variant"]]> = { scheduled: ["Rejada", "secondary"], done: ["O'tildi", "success"], cancelled: ["Bekor qilindi", "destructive"] };
-export const MARK: Record<AttendanceMark, [string, BadgeProps["variant"]]> = { present: ["Keldi", "success"], late: ["Kechikdi", "warning"], absent: ["Kelmadi", "destructive"], excused: ["Sababli", "secondary"] };
+const ENROLLMENT: Record<EnrollmentStatus, [string, BadgeProps["variant"]]> = tmap({ active: ["Faol", "success"], frozen: ["Muzlatilgan", "warning"], terminated: ["To'xtatilgan", "secondary"], completed: ["Tugatgan", "default"] }, ["0"]);
+const LESSON: Record<LessonStatus, [string, BadgeProps["variant"]]> = tmap({ scheduled: ["Rejada", "secondary"], done: ["O'tildi", "success"], cancelled: ["Bekor qilindi", "destructive"] }, ["0"]);
+export const MARK: Record<AttendanceMark, [string, BadgeProps["variant"]]> = tmap({ present: ["Keldi", "success"], late: ["Kechikdi", "warning"], absent: ["Kelmadi", "destructive"], excused: ["Sababli", "secondary"] }, ["0"]);
 export function StatusBadge({ kind, value }: { kind: "enrollment"; value: EnrollmentStatus } | { kind: "lesson"; value: LessonStatus } | { kind: "mark"; value: AttendanceMark }) {
   const [label, variant] = kind === "enrollment" ? ENROLLMENT[value] : kind === "lesson" ? LESSON[value] : MARK[value];
   return <Badge variant={variant}>{label}</Badge>;
 }
-const ACCOUNT: Record<AccountStatus, [string, BadgeProps["variant"]]> = { clear: ["To'langan", "success"], due_soon: ["To'lov kutilmoqda", "warning"], overdue: ["Qarzdor", "destructive"], advance: ["Avans", "gold"] };
-const OBLIGATION: Record<ObligationStatus, [string, BadgeProps["variant"]]> = { paid: ["To'langan", "success"], partial: ["Qisman", "warning"], pending: ["Kutilmoqda", "secondary"], overdue: ["Muddati o'tgan", "destructive"], frozen: ["Muzlatilgan", "secondary"], upcoming: ["Kelgusi oy", "outline"] };
-const REPORT: Record<ReportStatus, [string, BadgeProps["variant"]]> = { draft: ["Qoralama", "warning"], approved: ["Tasdiqlangan", "success"], archived: ["Arxivda", "secondary"], superseded: ["Eskirgan versiya", "outline"] };
+const ACCOUNT: Record<AccountStatus, [string, BadgeProps["variant"]]> = tmap({ clear: ["To'langan", "success"], due_soon: ["To'lov kutilmoqda", "warning"], overdue: ["Qarzdor", "destructive"], advance: ["Avans", "gold"] }, ["0"]);
+const OBLIGATION: Record<ObligationStatus, [string, BadgeProps["variant"]]> = tmap({ paid: ["To'langan", "success"], partial: ["Qisman", "warning"], pending: ["Kutilmoqda", "secondary"], overdue: ["Muddati o'tgan", "destructive"], frozen: ["Muzlatilgan", "secondary"], upcoming: ["Kelgusi oy", "outline"] }, ["0"]);
+const REPORT: Record<ReportStatus, [string, BadgeProps["variant"]]> = tmap({ draft: ["Qoralama", "warning"], approved: ["Tasdiqlangan", "success"], archived: ["Arxivda", "secondary"], superseded: ["Eskirgan versiya", "outline"] }, ["0"]);
 export const ACCOUNT_LABEL = Object.fromEntries(Object.entries(ACCOUNT).map(([k, [l]]) => [k, l])) as Record<AccountStatus, string>;
 export function MoneyBadge({ kind, value }: { kind: "account"; value: AccountStatus } | { kind: "obligation"; value: ObligationStatus } | { kind: "report"; value: ReportStatus }) {
   const [label, variant] = kind === "account" ? ACCOUNT[value] : kind === "obligation" ? OBLIGATION[value] : REPORT[value];
@@ -225,7 +226,7 @@ export function MoneyInput({ value, onChange, id, invalid, placeholder = "0", au
     <span className={cn("relative flex items-center", className)}>
       <Input id={id} inputMode="numeric" autoComplete="off" autoFocus={autoFocus} aria-describedby={describedBy} aria-invalid={invalid || undefined} placeholder={placeholder} className="num pr-14 text-right"
         value={value === null ? "" : uzNumber(value)} onChange={(e) => { const digits = e.target.value.replace(/\D/g, "").slice(0, 10); onChange(digits ? Number(digits) : null); }} />
-      <span className="pointer-events-none absolute right-3 text-[13px] text-muted-foreground">so'm</span>
+      <span className="pointer-events-none absolute right-3 text-[13px] text-muted-foreground">{tl("so'm")}</span>
     </span>
   );
 }
@@ -249,8 +250,8 @@ export function ErrorState({ error, onRetry }: { error: ApiError | Error | null;
   return (
     <div role="alert" className="m-4 flex flex-wrap items-center gap-3 rounded-md bg-danger-soft px-4 py-3 text-[13px] text-destructive">
       <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden />
-      <span className="min-w-0 flex-1"><b>Ma'lumot yuklanmadi.</b> {error?.message}</span>
-      {onRetry && <Button size="sm" variant="outline" onClick={onRetry}><RotateCw />Qayta urinish</Button>}
+      <span className="min-w-0 flex-1"><b>{tl("Ma'lumot yuklanmadi.")}</b> {error?.message}</span>
+      {onRetry && <Button size="sm" variant="outline" onClick={onRetry}><RotateCw />{tl("Qayta urinish")}</Button>}
     </div>
   );
 }
@@ -258,7 +259,7 @@ export function Skeleton({ className }: { className?: string }) {
   return <span aria-hidden className={cn("block h-3 animate-pulse rounded-sm bg-muted", className)} />;
 }
 export function PageLoading() {
-  return <div className="flex flex-1 items-center justify-center p-10 text-muted-foreground" role="status"><Loader2 className="mr-2 h-4 w-4 animate-spin" />Yuklanmoqda</div>;
+  return <div className="flex flex-1 items-center justify-center p-10 text-muted-foreground" role="status"><Loader2 className="mr-2 h-4 w-4 animate-spin" />{tl("Yuklanmoqda")}</div>;
 }
 
 // ---- table --------------------------------------------------------------------------------------
@@ -332,13 +333,13 @@ function DataTableInner<T>({ columns, rows, rowKey, loading, error, onRetry, onR
           </tbody>
         </table>
       </div>
-      {!loading && rows && rows.length === 0 && (empty ?? <EmptyState title="Hech narsa topilmadi" text="Qidiruv yoki filtrlarni o'zgartirib ko'ring." />)}
+      {!loading && rows && rows.length === 0 && (empty ?? <EmptyState title={tl("Hech narsa topilmadi")} text={tl("Qidiruv yoki filtrlarni o'zgartirib ko'ring.")} />)}
       {total > size && (
         <div className="flex items-center justify-between gap-3 border-t px-4 py-2.5 text-[13px] text-muted-foreground">
           <span className="num">{(current - 1) * size + 1}–{Math.min(current * size, total)} / {total}</span>
           <span className="flex gap-1">
-            <Button size="icon" variant="outline" className="h-8 w-8" disabled={current <= 1} onClick={() => goto(current - 1)} aria-label="Oldingi sahifa"><ChevronLeft /></Button>
-            <Button size="icon" variant="outline" className="h-8 w-8" disabled={current >= pages} onClick={() => goto(current + 1)} aria-label="Keyingi sahifa"><ChevronRight /></Button>
+            <Button size="icon" variant="outline" className="h-8 w-8" disabled={current <= 1} onClick={() => goto(current - 1)} aria-label={tl("Oldingi sahifa")}><ChevronLeft /></Button>
+            <Button size="icon" variant="outline" className="h-8 w-8" disabled={current >= pages} onClick={() => goto(current + 1)} aria-label={tl("Keyingi sahifa")}><ChevronRight /></Button>
           </span>
         </div>
       )}
@@ -359,7 +360,7 @@ export function Drawer({ open, onClose, title, description, children, footer, wi
       <SheetContent side="right" className={cn("flex w-full flex-col gap-0 p-0 sm:max-w-[520px]", wide && "sm:max-w-[640px]")}>
         <SheetHeader className="border-b px-6 py-4 text-left">
           <SheetTitle className="text-lg">{title}</SheetTitle>
-          {description ? <SheetDescription>{description}</SheetDescription> : <SheetDescription className="sr-only">{typeof title === "string" ? title : "Tafsilotlar"}</SheetDescription>}
+          {description ? <SheetDescription>{description}</SheetDescription> : <SheetDescription className="sr-only">{typeof title === "string" ? title : tl("Tafsilotlar")}</SheetDescription>}
         </SheetHeader>
         <div className="flex-1 overflow-y-auto px-6 py-5">{children}</div>
         {footer && <div className="flex flex-wrap justify-end gap-2 border-t px-6 py-3">{footer}</div>}
@@ -386,7 +387,7 @@ export function ConfirmDialog({ open, onClose, title, description, confirmLabel,
   useEffect(() => { if (open) setText(""); }, [open]);
   return (
     <Modal open={open} onClose={onClose} title={title} description={description}
-      footer={<><Button variant="outline" onClick={onClose}>Bekor qilish</Button><Button variant={destructive ? "destructive" : "default"} disabled={pending || (!!reason && !text.trim())} onClick={() => onConfirm(text.trim())}>{pending && <Loader2 className="animate-spin" />}{confirmLabel}</Button></>}>
+      footer={<><Button variant="outline" onClick={onClose}>{tl("Bekor qilish")}</Button><Button variant={destructive ? "destructive" : "default"} disabled={pending || (!!reason && !text.trim())} onClick={() => onConfirm(text.trim())}>{pending && <Loader2 className="animate-spin" />}{confirmLabel}</Button></>}>
       {reason && <Field label={reason.label} required><Textarea value={text} onChange={(e) => setText(e.target.value)} placeholder={reason.placeholder} rows={3} /></Field>}
     </Modal>
   );

@@ -10,6 +10,7 @@
  */
 import { clearAuthCookies, getTokenFromCookie } from "@/lib/cookieUtils";
 
+import { tl, tmap, getLang } from "@/lib/i18n";
 export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/+$/, "") || "";
 export const USING_MOCK_API = !API_BASE_URL;
 const API_PREFIX = "/api/v1";
@@ -41,7 +42,7 @@ function queryString(query?: Query) {
   return text ? `?${text}` : "";
 }
 
-const MESSAGES: Record<number, string> = {
+const MESSAGES: Record<number, string> = tmap({
   0: "Server bilan aloqa yo'q. Internetni tekshiring va qayta urinib ko'ring.",
   400: "So'rovda xatolik bor.",
   401: "Sessiya tugagan. Qaytadan kiring.",
@@ -50,7 +51,7 @@ const MESSAGES: Record<number, string> = {
   409: "Ma'lumot boshqa yozuv bilan to'qnashdi.",
   422: "Ma'lumotlar noto'g'ri to'ldirilgan.",
   500: "Serverda xatolik. Birozdan so'ng qayta urinib ko'ring.",
-};
+}, ["0","400","401","403","404","409","422","500"]);
 
 async function viaHttp<T>(method: string, path: string, { query, body }: Options): Promise<T> {
   const token = getTokenFromCookie();
@@ -58,7 +59,7 @@ async function viaHttp<T>(method: string, path: string, { query, body }: Options
   try {
     response = await fetch(`${API_BASE_URL}${API_PREFIX}${path}${queryString(query)}`, {
       method,
-      headers: { "Content-Type": "application/json", Accept: "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      headers: { "Content-Type": "application/json", Accept: "application/json", "Accept-Language": getLang(), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
@@ -77,7 +78,7 @@ async function viaMock<T>(method: string, path: string, { query, body }: Options
   if (latency) await new Promise((resolve) => setTimeout(resolve, latency));
   // Test hook (mock mode only): the browser check sets window.__mockFailNext = "PUT" to make the next such request fail like a network error.
   const w = window as unknown as { __mockFailNext?: string };
-  if (w.__mockFailNext === method) { delete w.__mockFailNext; throw new ApiError(0, "Server bilan aloqa yo'q."); }
+  if (w.__mockFailNext === method) { delete w.__mockFailNext; throw new ApiError(0, tl("Server bilan aloqa yo'q.")); }
   return handleMockRequest<T>({ method, path, query: query ?? {}, body, token: getTokenFromCookie() });
 }
 

@@ -13,23 +13,24 @@ import { EmptyState, ErrorState, Page, PageHeader, Skeleton, fmt, shiftIso, toda
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 
+import { tl, tlx } from "@/lib/i18n";
 const nowHm = () => new Date().toTimeString().slice(0, 5);
 
 function LessonCard({ l, showDate }: { l: LessonRow; showDate?: boolean }) {
   const today = todayIso();
   const started = l.date < today || l.start <= nowHm();
   const cancelled = l.status === "cancelled";
-  const badge = cancelled ? <Badge variant="destructive">Bekor qilingan</Badge>
-    : l.attendanceTaken ? <Badge variant="success">Saqlangan</Badge>
-    : started ? <Badge variant="warning">Kiritilmagan</Badge> : <Badge variant="secondary">{l.start} da boshlanadi</Badge>;
+  const badge = cancelled ? <Badge variant="destructive">{tl("Bekor qilingan")}</Badge>
+    : l.attendanceTaken ? <Badge variant="success">{tl("Saqlangan")}</Badge>
+    : started ? <Badge variant="warning">{tl("Kiritilmagan")}</Badge> : <Badge variant="secondary">{tlx("{0} da boshlanadi", l.start)}</Badge>;
   const body = (
     <>
       <div className="min-w-0 flex-1">
         <div className="flex items-center justify-between gap-2"><b className="num text-[15px]">{showDate && `${fmt.relative(l.date)}, `}{l.start}–{l.end}</b>{badge}</div>
         <b className="mt-0.5 block truncate text-base">{l.groupName}</b>
-        <span className="block truncate text-[13px] text-muted-foreground">{l.courseName} · {l.roomName} · {l.studentCount} o'quvchi</span>
+        <span className="line-clamp-2 block text-[13px] text-muted-foreground">{tlx("{0} · {1} · {2} o'quvchi", l.courseName, l.roomName, l.studentCount)}</span>
       </div>
-      {started && !cancelled && <span className="flex shrink-0 items-center gap-1 text-[13px] font-semibold text-primary">{l.attendanceTaken ? "Ochish" : "Davomat"}<ChevronRight className="h-5 w-5" aria-hidden /></span>}
+      {started && !cancelled && <span className="flex shrink-0 items-center gap-1 text-[13px] font-semibold text-primary">{l.attendanceTaken ? tl("Ochish") : tl("Davomat")}<ChevronRight className="h-5 w-5" aria-hidden /></span>}
     </>
   );
   const cls = "flex min-h-[76px] items-center gap-3 rounded-lg border bg-card p-4";
@@ -50,22 +51,22 @@ export default function AttendancePage() {
 
   return (
     <Page className="max-w-3xl">
-      <PageHeader title="Davomat" subtitle={fmt.weekdayFirst(today)} />
+      <PageHeader title={tl("Davomat")} subtitle={fmt.weekdayFirst(today)} />
       {lessons.error ? <ErrorState error={lessons.error} onRetry={() => lessons.refetch()} /> : lessons.isLoading ? <div className="flex flex-col gap-3"><Skeleton className="h-20" /><Skeleton className="h-20" /></div> : (
         <>
           <section aria-labelledby="today-h" className="flex flex-col gap-2">
-            <h2 id="today-h" className="text-[15px] font-bold">Bugungi darslar</h2>
-            {todays.length ? todays.map((l) => <LessonCard key={l.id} l={l} />) : <div className="rounded-lg border bg-card"><EmptyState title="Bugun darsingiz yo'q" /></div>}
+            <h2 id="today-h" className="text-[15px] font-bold">{tl("Bugungi darslar")}</h2>
+            {todays.length ? todays.map((l) => <LessonCard key={l.id} l={l} />) : <div className="rounded-lg border bg-card"><EmptyState title={tl("Bugun darsingiz yo'q")} /></div>}
           </section>
           {missing.length > 0 && (
             <section aria-labelledby="missing-h" className="flex flex-col gap-2">
-              <h2 id="missing-h" className="text-[15px] font-bold text-warning">Davomat kiritilmagan ({missing.length})</h2>
+              <h2 id="missing-h" className="text-[15px] font-bold text-warning">{tlx("Davomat kiritilmagan ({0})", missing.length)}</h2>
               {missing.map((l) => <LessonCard key={l.id} l={l} showDate />)}
             </section>
           )}
           {recent.length > 0 && (
             <section aria-labelledby="recent-h" className="flex flex-col gap-2">
-              <h2 id="recent-h" className="text-[15px] font-bold text-muted-foreground">Yaqinda saqlangan</h2>
+              <h2 id="recent-h" className="text-[15px] font-bold text-muted-foreground">{tl("Yaqinda saqlangan")}</h2>
               {recent.map((l) => <LessonCard key={l.id} l={l} showDate />)}
             </section>
           )}

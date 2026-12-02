@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
+import { tl } from "@/lib/i18n";
 const MARKS: AttendanceMark[] = ["present", "late", "absent", "excused"];
 const TONE: Record<AttendanceMark, string> = { present: "bg-success-soft text-success", late: "bg-warning-soft text-warning", absent: "bg-danger-soft text-destructive", excused: "bg-muted text-foreground" };
 
@@ -25,7 +26,7 @@ export default function LessonPage({ params }: { params: { id: string } }) {
   // Load what the server has, but never overwrite marks the teacher has not saved yet.
   useEffect(() => { if (sheet.data && !dirty) setRecords(sheet.data.records); }, [sheet.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = useApiMutation(() => api.lessons.saveSheet(params.id, { records, topic: sheet.data!.lesson.topic, homework: sheet.data!.lesson.homework }),
-    { invalidate: ["lessons", "groups", "students", "reports"], success: "Davomat saqlandi", onSuccess: () => setDirty(false), onError: () => true });
+    { invalidate: ["lessons", "groups", "students", "reports"], success: tl("Davomat saqlandi"), onSuccess: () => setDirty(false), onError: () => true });
   const counts = useMemo(() => MARKS.reduce((acc, m) => ({ ...acc, [m]: records.filter((r) => r.mark === m).length }), {} as Record<AttendanceMark, number>), [records]);
 
   if (sheet.error) return <Page><ErrorState error={sheet.error} onRetry={() => sheet.refetch()} /></Page>;
@@ -36,15 +37,15 @@ export default function LessonPage({ params }: { params: { id: string } }) {
 
   return (
     <Page className={cn("max-w-3xl", editable && "pb-32")}>
-      <PageHeader back={teacher ? { href: "/attendance", label: "Davomat" } : { href: "/dashboard", label: "Bosh sahifa" }}
+      <PageHeader back={teacher ? { href: "/attendance", label: tl("Davomat") } : { href: "/dashboard", label: tl("Bosh sahifa") }}
         title={lesson.groupName} subtitle={<span>{fmt.weekdayFirst(lesson.date)} · {lesson.start}–{lesson.end} · {lesson.roomName}{!teacher && ` · ${lesson.teacherName}`}</span>} />
       {!editable && (
         <p className="flex items-center gap-2 rounded-md bg-muted px-4 py-3 text-[13px]"><Lock className="h-4 w-4 shrink-0" aria-hidden />
-          {lesson.status === "cancelled" ? `Dars bekor qilingan: ${lesson.cancelReason}` : lesson.date > todayIso() ? "Dars hali bo'lmagan — davomatni dars kuni kiritasiz." : teacher ? "Tahrirlash muddati o'tgan — faqat ko'rish." : "Faqat ko'rish."}</p>
+          {lesson.status === "cancelled" ? tl("Dars bekor qilingan: {0}", lesson.cancelReason) : lesson.date > todayIso() ? tl("Dars hali bo'lmagan — davomatni dars kuni kiritasiz.") : teacher ? tl("Tahrirlash muddati o'tgan — faqat ko'rish.") : tl("Faqat ko'rish.")}</p>
       )}
-      <Panel title={`O'quvchilar (${students.length})`} actions={editable && <Button size="sm" variant="outline" onClick={() => { setRecords((rs) => rs.map((r) => ({ ...r, mark: "present" }))); setDirty(true); }}><Check />Hammasi keldi</Button>}>
+      <Panel title={tl("O'quvchilar ({0})", students.length)} actions={editable && <Button size="sm" variant="outline" onClick={() => { setRecords((rs) => rs.map((r) => ({ ...r, mark: "present" }))); setDirty(true); }}><Check />{tl("Hammasi keldi")}</Button>}>
         <p className="border-b px-4 py-2 text-xs text-muted-foreground" aria-live="polite">{MARKS.map((m) => `${MARK[m][0]}: ${counts[m] ?? 0}`).join(" · ")}</p>
-        {students.length === 0 && <p className="px-4 py-6 text-center text-[13px] text-muted-foreground">Bu darsda o'quvchi yo'q.</p>}
+        {students.length === 0 && <p className="px-4 py-6 text-center text-[13px] text-muted-foreground">{tl("Bu darsda o'quvchi yo'q.")}</p>}
         <ul className="divide-y">
           {students.map((s) => {
             const r = records.find((x) => x.studentId === s.id);
@@ -52,13 +53,13 @@ export default function LessonPage({ params }: { params: { id: string } }) {
             return (
               <li key={s.id} className="flex flex-wrap items-center gap-2 px-4 py-3">
                 <span className="min-w-[150px] flex-1 font-semibold">{fmt.name(s)}</span>
-                <div role="radiogroup" aria-label={`${fmt.name(s)} davomati`} className="grid w-full grid-cols-4 gap-1 sm:flex sm:w-auto">
+                <div role="radiogroup" aria-label={tl("{0} davomati", fmt.name(s))} className="grid w-full grid-cols-4 gap-1 sm:flex sm:w-auto">
                   {MARKS.map((m) => (
                     <button key={m} type="button" role="radio" aria-checked={r.mark === m} disabled={!editable} onClick={() => update(s.id, { mark: m })}
                       className={cn("h-10 rounded-md border px-2 text-xs font-semibold pointer-coarse:h-11 sm:px-3", r.mark === m ? cn(TONE[m], "border-transparent") : "border-border text-muted-foreground hover:bg-muted", !editable && "cursor-default")}>{MARK[m][0]}</button>
                   ))}
                 </div>
-                {editable && r.mark !== "present" && <Input aria-label={`${fmt.name(s)} izohi`} placeholder="Izoh (ixtiyoriy)" value={r.note} onChange={(e) => update(s.id, { note: e.target.value })} className="h-9 w-full" />}
+                {editable && r.mark !== "present" && <Input aria-label={tl("{0} izohi", fmt.name(s))} placeholder={tl("Izoh (ixtiyoriy)")} value={r.note} onChange={(e) => update(s.id, { note: e.target.value })} className="h-9 w-full" />}
                 {!editable && r.note && <span className="w-full text-xs text-muted-foreground">{r.note}</span>}
               </li>
             );
@@ -70,11 +71,11 @@ export default function LessonPage({ params }: { params: { id: string } }) {
           <div className="mx-auto flex max-w-3xl flex-col gap-2">
             {save.error && (
               <p role="alert" className="flex items-start gap-2 rounded-md bg-danger-soft px-3 py-2 text-[13px] text-destructive"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-                <span><b>Saqlanmadi.</b> {save.error.message} Belgilaringiz o'chmadi — qayta saqlang.</span></p>
+                <span><b>{tl("Saqlanmadi.")}</b> {save.error.message}{" "}{tl("Belgilaringiz o'chmadi — qayta saqlang.")}</span></p>
             )}
             <div className="flex items-center justify-between gap-3">
-              <span className="text-[13px] text-muted-foreground">{dirty ? "Saqlanmagan o'zgarishlar bor" : lesson.attendanceTaken ? "Davomat saqlangan" : "Davomat hali kiritilmagan"}</span>
-              <Button size="lg" onClick={() => save.mutate(undefined)} disabled={save.isPending || (!dirty && lesson.attendanceTaken)}>{save.isPending && <Spinner />}{save.error ? "Qayta saqlash" : "Saqlash"}</Button>
+              <span className="text-[13px] text-muted-foreground">{dirty ? tl("Saqlanmagan o'zgarishlar bor") : lesson.attendanceTaken ? tl("Davomat saqlangan") : tl("Davomat hali kiritilmagan")}</span>
+              <Button size="lg" onClick={() => save.mutate(undefined)} disabled={save.isPending || (!dirty && lesson.attendanceTaken)}>{save.isPending && <Spinner />}{save.error ? tl("Qayta saqlash") : tl("Saqlash")}</Button>
             </div>
           </div>
         </div>
