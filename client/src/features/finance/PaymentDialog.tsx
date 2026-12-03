@@ -18,7 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { usePaymentMethods } from "@/features/shared/refs";
 import { cn } from "@/lib/utils";
-import { MethodPicker, Receipt, StudentPicker, discountValue, dueText, printReceipt } from "./components";
+import { MethodPicker, Receipt, StudentPicker, discountValue, dueText, graceNote, printReceipt } from "./components";
 
 import { tl, tlx } from "@/lib/i18n";
 /** enrollmentId: "" = not chosen yet, AUTO = spread over all courses (oldest debt first), otherwise one course. */
@@ -68,11 +68,17 @@ export function PaymentDialog({ open, onClose, onSaved, studentId: fixedStudent,
     if (!a) return null;
     const obs = a.obligations.filter((o) => (!course || o.enrollmentId === course.id) && o.status !== "frozen");
     const started = obs.filter((o) => o.periodStart <= today && o.balance > 0);
-    const late = started.filter((o) => o.status === "overdue");
-    const next = obs.filter((o) => o.balance > 0).sort((x, y) => x.dueDate.localeCompare(y.dueDate))[0];
+    // Overdue (past due date + grace) and the next scheduled month are separate facts.
+    const late = started.filter((o) => o.status === "overdue").sort((x, y) => x.dueDate.localeCompare(y.dueDate));
+    const next = obs.filter((o) => o.balance > 0 && o.status !== "overdue").sort((x, y) => x.dueDate.localeCompare(y.dueDate))[0];
     const monthly = (course ? [course] : active).reduce((t, e) => t + e.currentFee - discountValue(e.currentFee, e.currentDiscount), 0);
-    return { debt: started.reduce((t, o) => t + o.balance, 0), monthly, deadline: next?.dueDate ?? null, overdueDays: Math.max(0, ...late.map((o) => o.overdueDays)), nextAmount: next?.balance ?? 0 };
+    return {
+      debt: started.reduce((t, o) => t + o.balance, 0), monthly,
+      overdue: late.reduce((t, o) => t + o.balance, 0), overdueDueDate: late[0]?.dueDate ?? null, overdueDays: late[0]?.overdueDays ?? 0,
+      nextDueDate: next?.dueDate ?? null, nextAmount: next?.balance ?? 0,
+    };
   }, [a, course, active, today]);
+  const grace = a?.graceDays ?? 0;
 
   /** The one shortcut: the open debt of the selected course (or of all courses), or the whole advance for a refund. */
   const fillValue = !a || !facts ? 0 : refund ? a.refundable : f.enrollmentId === AUTO ? a.debt : facts.debt;
@@ -120,12 +126,14 @@ export function PaymentDialog({ open, onClose, onSaved, studentId: fixedStudent,
               {!fixedStudent && <Button size="sm" variant="ghost" onClick={() => reset(null)}>{tl("Boshqa o'quvchi")}</Button>}
             </div>
             <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">
-              {(refund ? [[tl("Qaytarish mumkin"), a ? fmt.money(a.refundable) : "…", ""], [tl("Qarz"), a ? fmt.money(a.debt) : "…", ""]] : [
-                [tl("Qarz"), facts ? fmt.money(facts.debt) : "…", facts?.debt ? "text-destructive" : ""],
-                [tl("Oylik to'lov"), facts ? fmt.money(facts.monthly) : "…", ""],
-                [tl("To'lov muddati"), facts?.deadline ? fmt.date(facts.deadline) : "—", ""],
-                [tl("Kechikish"), facts ? (facts.overdueDays ? tl("{0} kun", facts.overdueDays) : tl("Yo'q")) : "…", facts?.overdueDays ? "text-destructive" : ""],
-              ]).map(([k, v, cls]) => <div key={k}><dt className="text-xs text-muted-foreground">{k}</dt><dd className={cn("num text-[15px] font-bold", cls)}>{v}</dd></div>)}
+              {(refund ? [[tl("Qaytarish mumkin"), a ? fmt.money(a.refundable) : "…", "", ""], [tl("Qarz"), a ? fmt.money(a.debt) : "…", "", ""]] : [
+                [tl("Qarz"), facts ? fmt.money(facts.debt) : "…", facts?.debt ? "text-destructive" : "", ""],
+                [tl("Muddati o'tgan"), facts ? (facts.overdue ? fmt.money(facts.overdue) : tl("Yo'q")) : "…", facts?.overdue ? "text-destructive" : "",
+                  facts?.overdue ? `${tl("{0} kun kechikkan", facts.overdueDays)} · ${graceNote(facts.overdueDueDate, grace)}` : ""],
+                [tl("Keyingi to'lov"), facts ? (facts.nextDueDate ? fmt.date(facts.nextDueDate) : "—") : "…", "",
+                  facts?.nextDueDate ? `${fmt.money(facts.nextAmount)} · ${dueText(facts.nextDueDate, grace)}` : ""],
+                [tl("Oylik to'lov"), facts ? fmt.money(facts.monthly) : "…", "", ""],
+              ]).map(([k, v, cls, sub]) => <div key={k}><dt className="text-xs text-muted-foreground">{k}</dt><dd className={cn("num text-[15px] font-bold", cls)}>{v}</dd>{sub && <dd className="text-xs text-muted-foreground">{sub}</dd>}</div>)}
             </dl>
           </section>
 
@@ -188,7 +196,7 @@ export function PaymentDialog({ open, onClose, onSaved, studentId: fixedStudent,
               )}
               {refund && a && <p className="mt-1">{tl("Qolgan avans:")}{" "}<b className="num">{fmt.money(Math.max(0, a.refundable - f.amount))}</b></p>}
             </section>
-          ) : facts && facts.deadline && !refund ? <p className="text-xs text-muted-foreground">{tlx("Keyingi to'lov: {0}.", dueText(facts.deadline, facts.overdueDays))}</p> : null}
+          ) : null}
           {m.error && (
             <p role="alert" className="flex items-start gap-2 rounded-md bg-danger-soft px-3 py-2 text-[13px] text-destructive"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
               <span><b>{tl("Saqlanmadi.")}</b> {m.error.message}{" "}{tl("Ma'lumotlar saqlanib qoldi — qayta urinib ko'ring.")}</span></p>

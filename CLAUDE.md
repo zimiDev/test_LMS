@@ -29,8 +29,18 @@ The complete, independently deployable **LMS frontend** for Kingdom Education: a
 - Permissions: `client/src/app/permissions.ts`. Routes: `app/routes.ts` (navigation hides what a role cannot open). Finance UI checks `can("finance.read")`; money actions check `payments.write` / `payments.correct` / `accounting.approve`; the mock also redacts finance keys for roles without `finance.read`.
 - After writes, `useApiMutation` always refreshes dashboards, accounts, debts, finance and reports; pass `MONEY` for money writes.
 - Two interface languages: **Uzbek Latin (default) and Russian** (v2.3). Every user-facing string is written in Uzbek and wrapped: `tl("…")` (string), `tlx("… {0} …", node)` (JSX), `tmap(...)` for module-level label maps — all in `client/src/lib/i18n.ts`. Russian texts live in `lib/i18n.ru.ts`, keyed by the Uzbek text; plurals `{0|урок|урока|уроков}`. Stored data (names, titles, topics, notes) is never translated; status codes and IDs stay; only labels go through `tl`. The choice is a cookie (`kingdom_lang`), switched on the login page and in the header; switching re-renders in place (forms keep their values) and refetches API labels. Never `Intl` for dates — `client/src/lib/format.ts` (`fmt.*` in kit) formats both languages.
-- Brand: purple `#641C6C`, gold `#E8B040` (marks only). Logo `attached_assets/kingdom-logo.png`.
+- Brand: purple `#641C6C`, gold `#E8B040` (marks only). Logo `client/src/assets/kingdom-logo.png` (import `@/assets/kingdom-logo.png`).
 - Excel: `exceljs`, lazy-loaded (`lib/accountingExcel.ts`, `lib/excel.ts`). Do not add SheetJS back (vulnerable 0.18.x).
+
+## v2.7 (2026-12-03) — overdue wording, manager without money, report status, phone, branch days
+
+- Due/overdue: one helper chain — `dueState` (domain/billing.ts) → `dueText` / `graceNote` / `accountDueText` / `obligationDueText` (features/finance/components.tsx). "Today" is the Tashkent date (`tashkentTodayIso`; `todayIso` in kit and the mock use it). Overdue days count from due date + grace and the grace is shown beside them. `BalanceSummary` has `overdueDueDate`, `graceDays`, `nextDeadline`.
+- Manager: every finance permission is in `ROLE_LOCKED.manager` (no payments, debts, receipts, prices, financial reports or workbook anywhere). Course prices need `finance.read`; a course without a price blocks enrolment (422). Mock DB **v8** strips old manager finance grants.
+- `/attendance` = teacher's marking page for teachers, the read-only journal (`GET /attendance/journal`, `features/attendance/AttendanceJournal.tsx`) for `attendance.read` roles. Group detail tabs live in the URL (`?tab=journal`).
+- Monthly report: document status (`reportStatusLabel` / `reportStatusMeaning` in kit) beside month + branch; reconciliation is a separate block; the workbook has the status on row 3 of every sheet (header row is row 5) and "Manba yo'q" for expenses.
+- Phones: `DataTable mobile={row => …}` renders cards below 640 px (whole card opens, inner buttons keep their action). Timetable filters sit under one "Filtrlar" button; report sections use a select.
+- Timetable days come from branch working days (`openWeekdays` / `shownWeekDates` in `features/timetable/schedule.ts`); closed days that already have lessons stay visible, marked *Dam olish*. Day pickers take `allowed`.
+- Default names (payment methods, `NNN-xona` rooms) are localized at the mock boundary (`localName` / `storedName` in mock/server.ts); typed names never are. Nav groups recompute on language change (`useLang` in AppShell).
 
 ## Languages (v2.3, 2026-12-02)
 
@@ -52,7 +62,7 @@ The complete, independently deployable **LMS frontend** for Kingdom Education: a
 
 - `ROLE_LOCKED` (permissions.ts) lists what each role can never get; `PUT /roles` refuses it (422) and `effectivePermissions` drops it from stored grants.
 - Director: everything, incl. attendance correction after the teacher window, payment corrections/refunds, preparing/approving accounting.
-- Manager: all branches; teachers, courses + prices, groups, rooms, timetable, students, enrolments. Payments/debts/receipts **read-only**; attendance read-only; reports + monthly Excel view/export. No money writes, no roles.
+- Manager: all branches; teachers, courses (prices: director only since v2.7), groups, rooms, timetable, students, enrolments. **No money since v2.7** (was read-only); attendance read-only via the Davomat journal; operational reports only.
 - Administrator: own branch; registration, enrolment changes, groups/rooms/timetable, full and partial payments, branch monthly Excel. No attendance, corrections/refunds, course prices, org settings.
 - Teacher: Davomat only (tabs Darslar · Jadval · Guruhlarim · Tarix). Unsaved roster = `mark: null`; save needs every student marked; edit window `attendanceEditDays`.
 - Unauthorized URL / other branch's record → silent redirect to the landing page (`ErrorState` redirects on 403). Sign-in always opens the landing page.
@@ -110,8 +120,12 @@ client/src/
   domain/     billing.ts (+ billing.test.ts)
   mock/       server.ts · ledger.ts · accounting.ts · seed.ts · workflows.test.ts
   features/   dashboard · students · finance · accounting · timetable · attendance · groups · courses · teachers
-              rooms · enrollments · reports · student (cabinet) · system (settings) · profile · auth
+              rooms · reports · student (cabinet) · system (settings) · profile · auth · shared
   components/ kit.tsx (design-system components) · ui/ (shadcn primitives)
-  lib/        format.ts · accountingExcel.ts · excel.ts
-archive/      v1 code kept for reference only (not built)
+  lib/        format.ts · i18n.ts · i18n.ru.ts · accountingExcel.ts · excel.ts
+  assets/     kingdom-logo.png (imported, hashed by Vite)
+client/public/ favicon.png (served by URL)
+docs/audits/  dated audit reports
 ```
+
+v1 code (`archive/`) was removed on 2026-12-03; it is recoverable from Git — see `docs/LEGACY_CODE.md`.

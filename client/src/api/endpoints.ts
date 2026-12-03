@@ -5,6 +5,7 @@
 import type { Permission, Role } from "@/app/permissions";
 import { http, type Query } from "./client";
 import type {
+  AttendanceJournal,
   AccountingMonthly, ReportSheet,
   EditScope, PlanCheck, Adjustment, AdminDashboard, AdminReport, Application, AttendanceRecord, AuditEntry, BalanceSummary, BillingMode, BillingSettings, Branch, BranchReport, Conflict, Course, CourseRow,
   DebtRow, Discount, Enrollment, EnrollmentRow, EnrollmentStatus, FinanceSummary, Group, GroupRow, Holiday, Lesson, LessonRow, LessonSheet, Money, MonthlyReport,
@@ -110,6 +111,10 @@ export const api = {
     check: (input: Partial<LessonInput> & { lessonId?: string }) => http.post<Conflict[]>("/lessons/check", input),
     sheet: (id: string) => http.get<LessonSheet>(`/lessons/${id}/sheet`),
     saveSheet: (id: string, input: { records: AttendanceRecord[]; topic: string; homework: string }) => http.put<LessonSheet>(`/lessons/${id}/sheet`, input),
+  },
+  attendance: {
+    /** One row per lesson with Kiritilgan / Kiritilmagan / Hali boshlanmagan (attendance.read; read-only). */
+    journal: (query: { from?: string; to?: string; branchId?: string; groupId?: string }) => http.get<AttendanceJournal>("/attendance/journal", query),
   },
   finance: {
     summary: (query?: Query) => http.get<FinanceSummary>("/finance/summary", query),

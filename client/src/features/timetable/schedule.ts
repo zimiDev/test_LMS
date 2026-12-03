@@ -91,3 +91,26 @@ export function freeWindows(lessons: LessonRow[], date: string, open: string, cl
   if (toMin(close) - cursor >= min) out.push([toTime(cursor), close]);
   return out;
 }
+
+/** ISO weekday of a YYYY-MM-DD date: 1 = Monday … 7 = Sunday. */
+export const isoWeekdayOf = (iso: string) => { const d = new Date(`${iso}T00:00:00`); return ((d.getDay() + 6) % 7) + 1; };
+
+/**
+ * The weekdays the timetable shows and the day pickers offer: the working days of the branches in
+ * scope (Sozlamalar → Filiallar va ish vaqti). The API refuses lessons on other days with the same rule.
+ * One branch → its days; no branch picked → every day any active branch works. Until branches load: Mon–Sat.
+ */
+export function openWeekdays(branches: { id: string; active?: boolean; workingHours: { days: number[] } }[], branchId?: string | null): number[] {
+  const scope = branchId ? branches.filter((b) => b.id === branchId) : branches.filter((b) => b.active !== false);
+  if (!scope.length) return [1, 2, 3, 4, 5, 6];
+  return [...new Set(scope.flatMap((b) => b.workingHours.days))].sort((a, b) => a - b);
+}
+
+/**
+ * Dates a week shows: the open weekdays, plus any day that already has a lesson (e.g. a Sunday lesson
+ * made before the branch closed on Sundays) — those stay visible and marked as a day off.
+ */
+export function shownWeekDates(monday: string, open: number[], lessonDates: Iterable<string>, addDays: (iso: string, n: number) => string): string[] {
+  const used = new Set(lessonDates);
+  return Array.from({ length: 7 }, (_, i) => addDays(monday, i)).filter((d, i) => open.includes(i + 1) || used.has(d));
+}

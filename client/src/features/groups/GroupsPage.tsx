@@ -9,7 +9,8 @@ import { DataTable, Drawer, Field, FilterSelect, Meter, Page, PageHeader, Panel,
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useBranches, useCourses, useGroups, useRooms, useTeachers } from "@/features/shared/refs";
-import { ConflictList } from "@/features/timetable/LessonDialog";
+import { ConflictList, DayPicker } from "@/features/timetable/LessonDialog";
+import { openWeekdays } from "@/features/timetable/schedule";
 import { cn } from "@/lib/utils";
 
 import { tl } from "@/lib/i18n";
@@ -66,6 +67,8 @@ function GroupFormDrawer({ open, onClose, onCreated }: { open: boolean; onClose:
   const complete = !!f.name && !!f.courseId && ready;
   const m = useApiMutation(() => api.groups.create(f), { invalidate: ["groups", "lessons", "courses"], success: (r) => tl("Guruh yaratildi: {0} ta dars jadvalga qo'yildi", r.lessonsCreated), onSuccess: (r) => { onClose(); onCreated(r.group.id); } });
   const room = rooms.find((r) => r.id === f.roomId);
+  const { data: branches = [] } = useBranches();
+  const { session } = useAuth();
   return (
     <Drawer open={open} onClose={onClose} title={tl("Yangi guruh")} description={tl("Jadval shu yerda belgilanadi — 12 haftalik darslar avtomatik yaratiladi.")}
       footer={<><Button variant="outline" onClick={onClose}>{tl("Bekor qilish")}</Button><Button disabled={!complete || m.isPending || !!check.data?.length} onClick={() => m.mutate(undefined)}>{m.isPending && <Spinner />}{tl("Guruhni yaratish")}</Button></>}>
@@ -77,12 +80,7 @@ function GroupFormDrawer({ open, onClose, onCreated }: { open: boolean; onClose:
           <Field label={tl("Xona")} required><FilterSelect label={tl("Xona")} className="w-full" value={f.roomId} onChange={(v) => set({ roomId: v, capacity: Math.min(f.capacity, rooms.find((r) => r.id === v)?.capacity ?? f.capacity) })} options={rooms.filter((r) => r.active).map((r) => ({ value: r.id, label: tl("{0} ({1} o'rin)", r.name, r.capacity) }))} /></Field>
         </div>
         <Field label={tl("Dars kunlari")} required>
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label={tl("Dars kunlari")}>
-            {WEEKDAYS.map((w, i) => { const on = f.days.includes(i + 1); return (
-              <button key={w} type="button" aria-pressed={on} onClick={() => set({ days: on ? f.days.filter((x) => x !== i + 1) : [...f.days, i + 1].sort() })}
-                className={cn("h-9 w-11 rounded-md border border-input text-[13px] font-semibold pointer-coarse:h-11", on && "border-primary bg-primary text-primary-foreground")}>{w}</button>
-            ); })}
-          </div>
+          <DayPicker value={f.days} onChange={(days) => set({ days })} label={tl("Dars kunlari")} allowed={openWeekdays(branches, room?.branchId ?? session?.user.branchId)} />
         </Field>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label={tl("Boshlanish vaqti")} required><Input type="time" value={f.startTime} onChange={(e) => set({ startTime: e.target.value })} /></Field>

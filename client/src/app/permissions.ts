@@ -55,8 +55,8 @@ export type Permission = keyof typeof PERMISSIONS;
 export const FINANCE_PERMISSIONS: Permission[] = ["finance.read", "payments.write", "payments.correct", "paymentMethods.manage", "billing.manage", "accounting.export", "accounting.approve"];
 /**
  * Hard role rules (v2.4, 2026-12-02) — never grantable, whatever the matrix says:
- *  - Managers see payments, debts and reports read-only: they never accept, correct or refund money,
- *    never change billing rules, never prepare or approve the monthly report, never mark attendance, never manage roles.
+ *  - Managers (v2.7) have no finance at all: no payments, debts, balances, course prices or financial reports;
+ *    they read attendance across branches but never mark it, and never manage roles.
  *  - Administrators work in their own branch: no corrections/refunds, no global course prices, no attendance,
  *    no organization-wide settings, no final accounting approval.
  *  - Teachers never see money.
@@ -64,7 +64,8 @@ export const FINANCE_PERMISSIONS: Permission[] = ["finance.read", "payments.writ
 export const ROLE_LOCKED: Record<Role, Permission[]> = {
   // v2.5: the director watches money and the timetable but does not take payments or build the schedule.
   director: ["payments.write", "lessons.write", "groups.write"],
-  manager: ["payments.write", "payments.correct", "paymentMethods.manage", "billing.manage", "accounting.approve", "attendance.write", "roles.manage", "users.manage", "settings.manage", "branches.manage"],
+  // v2.7: the manager runs academics across branches and never sees money (payments, debts, prices, financial reports).
+  manager: [...FINANCE_PERMISSIONS, "attendance.write", "roles.manage", "users.manage", "settings.manage", "branches.manage"],
   admin: ["payments.correct", "courses.write", "accounting.approve", "attendance.write", "attendance.read", "paymentMethods.manage", "billing.manage", "roles.manage", "users.manage", "settings.manage", "branches.manage", "audit.read", "reports.network"],
   teacher: [...FINANCE_PERMISSIONS, "students.write", "enrollments.write", "courses.write", "groups.write", "teachers.write", "rooms.write", "lessons.write", "users.manage", "roles.manage", "branches.manage", "settings.manage", "audit.read"],
   student: [],
@@ -103,7 +104,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   ],
   manager: [
     "students.read", "students.write", "enrollments.write", "courses.write", "groups.write", "teachers.write", "rooms.write", "lessons.write", "academic.read",
-    "attendance.read", "reports.network", "finance.read", "accounting.export",
+    "attendance.read", "reports.network",
   ],
   admin: [
     "students.read", "students.write", "enrollments.write", "groups.write", "teachers.write", "rooms.write", "lessons.write",
@@ -150,8 +151,7 @@ export const NAVIGATION: Record<Role, NavGroup[]> = tmap({
     { items: [
       { label: "Bosh sahifa", href: "/dashboard", icon: "home" },
       { label: "O'quvchilar", href: "/students", icon: "users" },
-      { label: "To'lovlar", href: "/payments", icon: "wallet" },
-      { label: "Qarzdorlar", href: "/debts", icon: "alert" },
+      { label: "Davomat", href: "/attendance", icon: "check" },
       { label: "Guruhlar", href: "/groups", icon: "layers" },
       { label: "Dars jadvali", href: "/timetable", icon: "calendar" },
       { label: "Ustozlar", href: "/teachers", icon: "teacher" },

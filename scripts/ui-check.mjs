@@ -185,37 +185,51 @@ async function workflow(name, fn) {
 log("screens done:", report.screens.length);
 
 // ---- 2. workflows ----------------------------------------------------------------------
-await workflow("manager: reads payments and debts, cannot change money or attendance (UI, URL)", async () => {
+await workflow("manager: no money anywhere; attendance journal is read-only (UI, URL)", async () => {
   const { context, page } = await session("manager.demo", "desktop");
   if (!page.url().endsWith("/dashboard")) throw new Error(`manager landed on ${page.url()}`);
   const nav = await page.locator("aside nav").innerText();
-  for (const word of ["To'lovlar", "Qarzdorlar", "Hisobotlar", "Kurslar"]) if (!nav.includes(word)) throw new Error(`nav misses ${word}`);
-  for (const word of ["Sozlamalar", "Yozilishlar", "Oylik hisobot"]) if (nav.includes(word)) throw new Error(`nav shows ${word}`);
-  await page.goto(`${BASE}/payments?new=1`); await settle(page);
-  if (await page.locator("[role=dialog]").count()) throw new Error("payment form opened for the manager");
-  if (await page.getByRole("button", { name: /To'lov qabul qilish/ }).count()) throw new Error("payments page offers To'lov qabul qilish");
-  await page.locator("tbody tr").first().click(); await page.waitForTimeout(400);
-  if (await page.getByRole("button", { name: /bekor qilish|tuzatish|qaytarish/i }).count()) throw new Error("payment details offer a money action");
-  await page.keyboard.press("Escape");
-  await page.goto(`${BASE}/debts`); await settle(page);
-  if (await page.locator("tbody tr").first().getByRole("button", { name: "To'lov" }).count()) throw new Error("debt row has To'lov");
-  await page.goto(`${BASE}/students/s-1?tab=money`); await settle(page);
-  if (await page.getByRole("button", { name: /To'lov qabul qilish/ }).count()) throw new Error("profile offers To'lov qabul qilish");
-  await shot(page, "flow-manager-student-money");
-  for (const p of ["/settings/billing", "/settings/roles", "/attendance", "/enrollments"]) {
+  for (const word of ["Davomat", "Hisobotlar", "Kurslar", "O'quvchilar"]) if (!nav.includes(word)) throw new Error(`nav misses ${word}`);
+  for (const word of ["To'lovlar", "Qarzdorlar", "Sozlamalar", "Yozilishlar", "Oylik hisobot"]) if (nav.includes(word)) throw new Error(`nav shows ${word}`);
+  if (/so'm/.test(await page.locator("main").innerText())) throw new Error("dashboard shows money");
+  for (const p of ["/payments", "/debts", "/settings/billing", "/settings/roles", "/enrollments", "/payments?new=1"]) {
     await page.goto(`${BASE}${p}`); await settle(page);
     if (await page.getByText("Bu sahifa sizning rolingiz uchun emas").count()) throw new Error(`${p}: access-denied screen shown`);
-    if (new URL(page.url()).pathname === p) throw new Error(`${p} was not redirected`);
+    if (new URL(page.url()).pathname === p.split("?")[0]) throw new Error(`${p} was not redirected`);
   }
-  // Attendance stays read-only: the lesson sheet has no save.
-  await page.goto(`${BASE}/reports?section=accounting`); await settle(page);
-  if (await page.getByRole("button", { name: /Hisobotni tayyorlash|Yangilash|Tasdiqlash/ }).count()) throw new Error("manager can prepare/approve the monthly report");
-  await page.getByRole("button", { name: "Excel yuklab olish" }).waitFor();
+  await page.goto(`${BASE}/students/s-1?tab=money`); await settle(page);
+  const profile = await page.locator("main").innerText();
+  if (/so'm|To'lovlar|Qarz/.test(profile)) throw new Error("student profile shows money to the manager");
+  await page.goto(`${BASE}/reports`); await settle(page);
+  const reports = await page.locator("main").innerText();
+  if (/Oylik hisobot|Excel yuklab olish|To'lovlar|Qarzdorlar/.test(reports)) throw new Error("reports offer a financial section");
+  // Command palette search never offers money pages.
+  await page.keyboard.press("Control+k"); await page.waitForTimeout(300);
+  await page.keyboard.type("to'lov"); await page.waitForTimeout(400);
+  const palette = page.locator("[role=dialog]");
+  if (await palette.count() && /To'lovlar|Qarzdorlar|To'lov qabul/.test(await palette.innerText())) throw new Error("search offers money pages");
+  await page.keyboard.press("Escape");
+  // Dashboard shortcut → journal; a row opens the roster read-only; the group name opens its attendance history.
+  await page.goto(`${BASE}/dashboard`); await settle(page);
+  await page.getByRole("link", { name: "Davomat", exact: true }).first().click(); await settle(page);
+  if (new URL(page.url()).pathname !== "/attendance") throw new Error(`Davomat shortcut opened ${page.url()}`);
+  await page.getByRole("button", { name: "Kecha" }).click(); await settle(page);
+  await shot(page, "flow-manager-attendance-journal");
+  const row = page.locator("li[role=link]").first();
+  await row.waitFor();
+  const text = await row.innerText();
+  if (!/Kiritilgan|Kiritilmagan|Hali boshlanmagan/.test(text)) throw new Error(`journal row has no status: ${text}`);
+  await row.focus(); await page.keyboard.press("Enter"); await settle(page);
+  if (!/\/lessons\//.test(page.url())) throw new Error(`journal row opened ${page.url()}`);
+  if (await page.getByRole("button", { name: /^Saqlash/ }).isEnabled().catch(() => false)) throw new Error("manager can save attendance");
+  await page.goBack(); await settle(page);
+  await page.locator("li[role=link] a[href*='/groups/']").first().click(); await settle(page);
+  if (!/\/groups\/.*tab=journal/.test(page.url())) throw new Error(`group link opened ${page.url()}`);
   await context.close();
 });
 
-await workflow("manager: course price change persists after reload", async () => {
-  const { context, page } = await session("manager.demo", "desktop");
+await workflow("director: course price change persists after reload; manager sees no price", async () => {
+  const { context, page } = await session("director.demo", "desktop");
   await page.goto(`${BASE}/courses`); await settle(page);
   await page.locator("tbody tr").first().getByRole("button").first().click();
   const dlg = page.locator("[role=dialog]");
@@ -228,7 +242,76 @@ await workflow("manager: course price change persists after reload", async () =>
   await page.reload(); await settle(page);
   const cell = await page.locator("tbody tr").first().innerText();
   if (!cell.replace(/\D/g, "").includes(String(next))) throw new Error(`price ${next} not shown after reload: ${cell}`);
-  report.workflows.push(`INFO manager price: ${before} → ${next} (desktop 1440, after reload)`);
+  report.workflows.push(`INFO director price: ${before} → ${next} (desktop 1440, after reload)`);
+  await context.close();
+  const m = await session("manager.demo", "desktop");
+  await m.page.goto(`${BASE}/courses`); await settle(m.page);
+  if (/Oylik narx|so'm/.test(await m.page.locator("main").innerText())) throw new Error("manager sees course prices");
+  await m.context.close();
+});
+
+await workflow("phone 390: students rows, timetable Filtrlar, report section selector", async () => {
+  const { context, page } = await session("admin.demo", "phone");
+  await page.goto(`${BASE}/students?filter=debtors`); await settle(page);
+  const card = page.locator("ul[aria-label=\"O'quvchilar ro'yxati\"] > li").first();
+  await card.waitFor();
+  const box = await card.boundingBox();
+  const pay = card.getByRole("button", { name: /to'lov qabul qilish/i });
+  const payBox = await pay.boundingBox();
+  if (!payBox || payBox.x + payBox.width > 390) throw new Error("payment button is cut off");
+  if (!/so'm/.test(await card.innerText())) throw new Error(`row hides the amount: ${await card.innerText()}`);
+  if ((await page.evaluate(() => document.documentElement.scrollWidth)) > 392) throw new Error("students list scrolls sideways");
+  await shot(page, "flow-phone-students");
+  await pay.click(); await page.waitForTimeout(500);
+  if (!(await page.locator("[role=dialog]").count())) throw new Error("payment button did not open the payment form");
+  if (/\/students\/s-/.test(page.url())) throw new Error("payment button also opened the student card");
+  await page.keyboard.press("Escape"); await page.waitForTimeout(300);
+  await page.mouse.click(box.x + 40, box.y + box.height / 2); await settle(page);
+  if (!/\/students\/s-/.test(page.url())) throw new Error(`tapping the row opened ${page.url()}`);
+  await page.goto(`${BASE}/timetable`); await settle(page);
+  if (await page.getByRole("combobox", { name: "Guruh" }).isVisible().catch(() => false)) throw new Error("timetable filters are not folded on the phone");
+  await page.getByRole("button", { name: /^Filtrlar/ }).click(); await page.waitForTimeout(300);
+  await page.getByRole("combobox", { name: "Xona" }).click(); await page.getByRole("option").nth(1).click();
+  await page.getByRole("button", { name: "Ko'rsatish" }).click(); await page.waitForTimeout(300);
+  const label = await page.getByRole("button", { name: /^Filtrlar/ }).getAttribute("aria-label");
+  if (!/1 ta yoqilgan/.test(label ?? "")) throw new Error(`filter indicator: ${label}`);
+  await shot(page, "flow-phone-timetable-filters");
+  await page.goto(`${BASE}/reports`); await settle(page);
+  if (await page.locator("nav[aria-label=\"Hisobot bo'limlari\"]").isVisible()) throw new Error("report tab strip still shown on the phone");
+  await page.getByRole("combobox", { name: "Hisobot bo'limi" }).click(); await page.getByRole("option", { name: "Qarzlar" }).click(); await settle(page);
+  if (!/section=debts/.test(page.url())) throw new Error(`section selector went to ${page.url()}`);
+  await shot(page, "flow-phone-report-sections");
+  await context.close();
+});
+
+await workflow("timetable: days follow the branch working days (week, day, recurring picker)", async () => {
+  const { context, page } = await session("admin.demo", "desktop");
+  await page.goto(`${BASE}/timetable?view=week`); await settle(page);
+  const heads = await page.getByRole("button", { name: /Kun ko'rinishida ochish/ }).count();
+  if (heads !== 6) throw new Error(`week shows ${heads} days for a Mon–Sat branch`);
+  await page.goto(`${BASE}/timetable?view=day&date=2026-12-05`); await settle(page); // Saturday
+  await page.getByRole("button", { name: "Keyingi kun" }).click(); await settle(page);
+  if (!/date=2026-12-07/.test(page.url())) throw new Error(`day view stepped to ${page.url()} instead of skipping Sunday`);
+  await page.locator("header").getByRole("button", { name: "Dars qo'shish" }).click(); await page.waitForTimeout(400);
+  const sunday = page.locator("[role=dialog]").getByRole("button", { name: /Yakshanba/ });
+  if (await sunday.count() && await sunday.isEnabled()) throw new Error("recurring picker offers Sunday for a branch closed on Sunday");
+  await context.close();
+});
+
+await workflow("monthly report: one document status, separate reconciliation, workbook says Qoralama", async () => {
+  const { context, page } = await session("director.demo", "desktop");
+  const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1);
+  const last = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  await page.goto(`${BASE}/reports?section=accounting&month=${last}`); await settle(page);
+  const head = await page.locator("main header", { hasText: "Holati:" }).first().innerText();
+  if (!/Holati:\s*Qoralama/.test(head)) throw new Error(`status not beside month/branch: ${head}`);
+  const check = await page.locator("section[aria-label='Moslik tekshiruvi']").innerText();
+  if (!/Hujjat tasdiqlanmagan/.test(check)) throw new Error(`reconciliation reads like approval: ${check}`);
+  if (!/bu 0 emas/.test(await page.locator("main").innerText())) throw new Error("expenses card does not explain the missing source");
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Excel yuklab olish" }).click()]);
+  if (!/-qoralama\.xlsx$/.test(download.suggestedFilename())) throw new Error(`draft file name: ${download.suggestedFilename()}`);
+  await page.getByText("Excel fayl yuklab olindi").waitFor({ timeout: 5000 });
+  await shot(page, "flow-report-status");
   await context.close();
 });
 
@@ -279,7 +362,7 @@ await workflow("admin: take a payment (student → course → amount → method)
   const before = await page.locator("tbody tr").count();
   await page.locator("tbody tr").first().getByRole("button", { name: "To'lov" }).click();
   const dlg = page.locator("[role=dialog]");
-  for (const label of ["Qarz", "Oylik to'lov", "To'lov muddati", "Kechikish"]) await dlg.getByText(label, { exact: true }).first().waitFor();
+  for (const label of ["Qarz", "Oylik to'lov", "Muddati o'tgan", "Keyingi to'lov"]) await dlg.getByText(label, { exact: true }).first().waitFor();
   await pickCourse(dlg);
   await dlg.getByRole("button", { name: /Qarz summasini qo'yish/ }).click();
   await dlg.getByRole("radio", { name: "Plastik karta (Uzcard/Humo)" }).click();
@@ -510,7 +593,7 @@ await workflow("reports: sections, shared filters, branch drill-down, Excel with
   const { context, page } = await session("manager.demo", "desktop");
   await page.goto(`${BASE}/reports`); await settle(page);
   const sections = await page.getByRole("navigation", { name: "Hisobot bo'limlari" }).innerText();
-  for (const s of ["Oylik hisobot", "To'lovlar", "Qarzlar"]) if (!sections.includes(s)) throw new Error(`manager misses the ${s} report`);
+  for (const s of ["Oylik hisobot", "To'lovlar", "Qarzlar", "Xarajatlar"]) if (sections.includes(s)) throw new Error(`manager sees the financial ${s} report`);
   await page.getByRole("button", { name: "Davomat", exact: true }).click(); await settle(page);
   await page.getByText("Filiallar bo'yicha").first().waitFor();
   await page.locator("main table").first().locator("tbody tr").first().click(); await settle(page);

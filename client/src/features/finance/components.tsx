@@ -5,12 +5,13 @@ import { Link } from "wouter";
  */
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { CheckCircle2, Printer, Search } from "lucide-react";
-import logo from "@assets/kingdom-logo.png";
+import logo from "@/assets/kingdom-logo.png";
 import type { BalanceSummary, DebtRow, Discount, DiscountKind, Obligation, PaymentRow, StudentAccount, StudentRow } from "@/api/contracts";
 import { api } from "@/api/endpoints";
 import { MONEY, useApi, useApiMutation } from "@/api/hooks";
 import { useAuth } from "@/app/auth";
 import { Field, FilterSelect, Modal, Money, MoneyBadge, MoneyInput, Segmented, Spinner, fmt, todayIso, useDebounced } from "@/components/kit";
+import { diffDays, dueState } from "@/domain/billing";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -19,37 +20,61 @@ import { cn } from "@/lib/utils";
 
 import { tl, tlx } from "@/lib/i18n";
 // ---- status vocabulary ----------------------------------------------------------------
-/** "12 kun kechikkan" · "Bugun to'lanadi" · "3 kundan keyin" · "Ertaga". */
-export function dueText(dueDate: string | null, overdueDays = 0) {
-  if (overdueDays > 0) return tl("{0} kun kechikkan", overdueDays);
+/**
+ * Words for one unpaid month, from the shared `dueState` (domain/billing.ts, Tashkent date):
+ * "3 kundan keyin" · "Ertaga" · "Bugun to'lanadi" · "Imtiyoz: 2 kun qoldi" · "11 kun kechikkan".
+ * Overdue starts only after the deadline = due date + grace days.
+ */
+export function dueText(dueDate: string | null, graceDays = 0) {
   if (!dueDate) return "—";
-  const days = Math.round((new Date(`${dueDate}T00:00:00`).getTime() - new Date(`${todayIso()}T00:00:00`).getTime()) / 86400000);
-  return days <= 0 ? tl("Bugun to'lanadi") : days === 1 ? tl("Ertaga") : tl("{0} kundan keyin", days);
+  const s = dueState(dueDate, graceDays, todayIso());
+  return s.kind === "overdue" ? tl("{0} kun kechikkan", s.days)
+    : s.kind === "today" ? tl("Bugun to'lanadi")
+    : s.kind === "grace" ? (s.daysLeft === 0 ? tl("Imtiyozning oxirgi kuni") : tl("Imtiyoz: {0} kun qoldi", s.daysLeft))
+    : s.days === 1 ? tl("Ertaga") : tl("{0} kundan keyin", s.days);
+}
+/** Where an overdue count starts: "muddat 19-noyabr + 3 kun imtiyoz". */
+export function graceNote(dueDate: string | null, graceDays: number) {
+  if (!dueDate) return "";
+  return graceDays > 0 ? tl("muddat {0} + {1} kun imtiyoz", fmt.date(dueDate), graceDays) : tl("muddat {0}", fmt.date(dueDate));
+}
+/** Text for one month (the obligation carries its own deadline = due date + grace). Paid months have no due text. */
+export function obligationDueText(o: Pick<Obligation, "dueDate" | "deadline" | "balance" | "status">) {
+  if (o.balance <= 0 || o.status === "frozen") return "";
+  return dueText(o.dueDate, diffDays(o.deadline, o.dueDate));
+}
+/** Text for an account's oldest overdue month ("11 kun kechikkan"), or the next due month. */
+export function accountDueText(a: Pick<BalanceSummary, "overdue" | "overdueDueDate" | "graceDays" | "nextDueDate">, fallbackDueDate: string | null = null) {
+  if (a.overdue > 0 && a.overdueDueDate) return dueText(a.overdueDueDate, a.graceDays);
+  return dueText(a.nextDueDate ?? fallbackDueDate, a.graceDays);
 }
 /**
  * One badge per obligation. Partial and overdue are independent facts, so an
  * overdue month that is partly paid shows both ("Muddati o'tgan" + "qisman").
+ * Between the due date and the deadline the month is in its grace period: not overdue yet.
  */
 export function ObligationBadge({ o }: { o: Pick<Obligation, "status" | "dueDate" | "paidAmount" | "balance"> }) {
   const today = todayIso();
   const partial = o.paidAmount > 0 && o.balance > 0;
+  const inGrace = o.balance > 0 && o.status !== "overdue" && o.status !== "upcoming" && !!o.dueDate && o.dueDate < today;
   const [label, cls] = o.status === "paid" ? [tl("To'langan"), "bg-success-soft text-success"]
     : o.status === "frozen" ? [tl("Muzlatilgan"), "bg-muted text-foreground"]
     : o.status === "overdue" ? [tl("Muddati o'tgan"), "bg-danger-soft text-destructive"]
     : o.dueDate === today ? [tl("Bugun to'lanadi"), "bg-warning-soft text-warning"]
+    : inGrace ? [tl("Imtiyoz muddatida"), "bg-warning-soft text-warning"]
     : partial ? [tl("Qisman to'langan"), "bg-warning-soft text-warning"]
     : [tl("Muddati kelmagan"), "bg-muted text-foreground"];
   return (
     <span className="inline-flex flex-wrap items-center gap-1">
       <span className={cn("inline-flex h-[22px] items-center whitespace-nowrap rounded-sm px-2 text-xs font-semibold", cls)}>{label}</span>
-      {partial && (o.status === "overdue" || o.dueDate === today) && <span className="inline-flex h-[22px] items-center rounded-sm border px-1.5 text-xs font-semibold text-warning">{tl("qisman")}</span>}
+      {partial && (o.status === "overdue" || o.dueDate === today || inGrace) && <span className="inline-flex h-[22px] items-center rounded-sm border px-1.5 text-xs font-semibold text-warning">{tl("qisman")}</span>}
     </span>
   );
 }
 /** Debt-row badge using the same words. */
-export function DebtBadge({ r }: { r: Pick<DebtRow, "overdue" | "dueToday" | "partial" | "debt" | "status"> }) {
-  const status = r.overdue > 0 ? "overdue" : r.debt === 0 && r.status === "clear" ? "paid" : "pending";
-  return <ObligationBadge o={{ status, dueDate: r.dueToday ? todayIso() : "9999-12-31", paidAmount: r.partial ? 1 : 0, balance: r.debt || 1 }} />;
+export function DebtBadge({ r }: { r: Pick<DebtRow, "overdue" | "dueToday" | "partial" | "debt" | "status" | "oldestDueDate"> }) {
+  const status = r.overdue > 0 ? "overdue" : r.debt === 0 && r.status === "clear" ? "paid" : r.debt > 0 ? "pending" : "upcoming";
+  return <ObligationBadge o={{ status, dueDate: r.dueToday ? todayIso() : r.oldestDueDate ?? "9999-12-31", paidAmount: r.partial ? 1 : 0, balance: r.debt || 1 }} />;
 }
 
 // ---- account summary ------------------------------------------------------------------
@@ -59,7 +84,7 @@ export function AccountLine({ a, compact }: { a: BalanceSummary; compact?: boole
     <div className={cn("flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]", !compact && "rounded-md border bg-card px-3 py-2.5")}>
       <MoneyBadge kind="account" value={a.status} />
       {a.debt > 0 && <span>{tl("Qarz:")}{" "}<Money value={a.debt} tone="debt" /></span>}
-      {a.overdue > 0 && <span className="text-destructive">{tl("Muddati o'tgan:")}{" "}<b className="num">{fmt.money(a.overdue)}</b> · {tl("{0} kun", a.overdueDays)}</span>}
+      {a.overdue > 0 && <span className="text-destructive">{tl("Muddati o'tgan:")}{" "}<b className="num">{fmt.money(a.overdue)}</b> · {tl("{0} kun kechikkan", a.overdueDays)} <span className="text-muted-foreground">({graceNote(a.overdueDueDate, a.graceDays)})</span></span>}
       {a.credit > 0 && <span>{tl("Avans:")}{" "}<Money value={a.credit} tone="credit" /></span>}
       {a.nextDueDate && <span className="text-muted-foreground">{tl("Keyingi to'lov:")}{" "}<b className="text-foreground">{fmt.date(a.nextDueDate)}</b> · <span className="num">{fmt.money(a.nextDueAmount)}</span></span>}
       {a.status === "clear" && !a.nextDueDate && <span className="text-muted-foreground">{tl("Qarz yo'q")}</span>}

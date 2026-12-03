@@ -9,7 +9,8 @@ import { DataTable, EmptyState, ErrorState, Money, MoneyBadge, PageLoading, fmt 
 import { Button } from "@/components/ui/button";
 import { netFee, scheduleText } from "@/domain/billing";
 import { useBillingSettings } from "@/features/shared/refs";
-import { AccountLine, AdjustDialog, ObligationBadge, BillingDialog, CorrectDialog, PaymentDialog, VoidDialog } from "./components";
+import { cn } from "@/lib/utils";
+import { AccountLine, AdjustDialog, ObligationBadge, BillingDialog, CorrectDialog, PaymentDialog, VoidDialog, obligationDueText } from "./components";
 
 import { tl, tlx } from "@/lib/i18n";
 const discountText = (d: StudentAccount["enrollments"][number]["currentDiscount"]) => (d.kind === "percent" ? `−${d.value}% (${d.reason})` : d.kind === "amount" ? `−${fmt.money(d.value)} (${d.reason})` : "");
@@ -56,7 +57,7 @@ export function StudentMoney({ studentId }: { studentId: string }) {
           <DataTable caption={tl("Oylik to'lov majburiyatlari")} rows={a.obligations} rowKey={(o) => o.id} pageSize={12} empty={<EmptyState title={tl("Hali to'lov davri yo'q")} />}
             columns={[
               { key: "m", header: tl("Oy"), cell: (o) => <span><b>{fmt.month(o.month)}</b><span className="block text-xs text-muted-foreground">{courseOf(o.enrollmentId)?.courseName}{o.prorated && tl(" · qisman oy")}</span></span> },
-              { key: "d", header: tl("Muddat"), cell: (o) => <span className="num text-[13px]">{fmt.date(o.dueDate)}{o.overdueDays > 0 && <span className="block text-xs font-semibold text-destructive">{tlx("{0} kun kechikdi", o.overdueDays)}</span>}</span> },
+              { key: "d", header: tl("Muddat"), cell: (o) => <span className="num text-[13px]">{fmt.date(o.dueDate)}{obligationDueText(o) && <span className={cn("block text-xs", o.status === "overdue" ? "font-semibold text-destructive" : "text-muted-foreground")}>{obligationDueText(o)}</span>}</span> },
               { key: "a", header: tl("Summa"), align: "right", cell: (o) => <span className="num text-[13px]">{fmt.amount(o.amount)}{(o.discountAmount > 0 || o.adjustmentAmount > 0) && <span className="block text-xs text-muted-foreground">{fmt.amount(o.baseAmount)}{o.discountAmount > 0 && ` −${fmt.amount(o.discountAmount)}`}{o.adjustmentAmount > 0 && ` −${fmt.amount(o.adjustmentAmount)}`}</span>}</span> },
               { key: "p", header: tl("To'langan"), align: "right", cell: (o) => <Money value={o.paidAmount} tone="muted" className="text-[13px]" /> },
               { key: "s", header: tl("Holat"), cell: (o) => <ObligationBadge o={o} /> },

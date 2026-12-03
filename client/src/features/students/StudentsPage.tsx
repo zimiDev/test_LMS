@@ -10,7 +10,8 @@ import { Avatar, DataTable, FilterSelect, Money, MoneyBadge, Page, PageHeader, P
 import { Button } from "@/components/ui/button";
 import { downloadWorksheet } from "@/lib/excel";
 import { useBranches, useCourses, useGroups } from "@/features/shared/refs";
-import { PaymentDialog } from "@/features/finance/components";
+import { PaymentDialog, accountDueText } from "@/features/finance/components";
+import { cn } from "@/lib/utils";
 import { RegisterDrawer } from "./RegisterDrawer";
 
 import { tl } from "@/lib/i18n";
@@ -66,7 +67,22 @@ export default function StudentsPage() {
       </Toolbar>
       <Panel>
         <DataTable caption={tl("O'quvchilar ro'yxati")} columns={columns} rows={list.data?.items} loading={list.isLoading} error={list.error} onRetry={() => list.refetch()}
-          rowKey={(s) => s.id} onRowClick={(s) => navigate(`/students/${s.id}`)}
+          rowKey={(s) => s.id} onRowClick={(s) => navigate(`/students/${s.id}`)} rowLabel={(s) => tl("{0} — profilni ochish", fmt.name(s))}
+          mobile={(s) => (
+            <div className="flex items-center gap-3">
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-semibold">{fmt.name(s)}</span>
+                <span className="block truncate text-xs text-muted-foreground">{s.groupNames.join(", ") || tl("Guruhsiz")}</span>
+              </span>
+              {money && s.account ? (
+                <span className="flex shrink-0 flex-col items-end gap-0.5">
+                  {s.account.debt > 0 ? <Money value={s.account.debt} tone="debt" className="text-[13px]" /> : <MoneyBadge kind="account" value={s.account.status} />}
+                  {s.account.debt > 0 && <span className={cn("text-[11px]", s.account.overdue > 0 ? "font-semibold text-destructive" : "text-muted-foreground")}>{accountDueText(s.account)}</span>}
+                </span>
+              ) : attendance ? <RateBadge value={s.attendanceRate} /> : null}
+              {money && can("payments.write") && <Button size="sm" variant="outline" className="h-9 shrink-0 px-3" onClick={(e) => { e.stopPropagation(); setPaying(s.id); }} aria-label={tl("{0}: to'lov qabul qilish", fmt.name(s))}><Wallet />{tl("To'lov")}</Button>}
+            </div>
+          )}
           server={list.data ? { total: list.data.total, page: list.data.page, pageSize: list.data.pageSize, onPage: (p) => setState({ page: String(p) }) } : undefined} />
       </Panel>
       {can("students.write") && <RegisterDrawer open={state.new === "1"} onClose={() => setState({ new: "" })} onOpenStudent={(id) => navigate(`/students/${id}`)} />}

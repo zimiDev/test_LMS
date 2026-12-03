@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { LogOut, Menu, MoreHorizontal, Moon, Search, Sun, UserRound } from "lucide-react";
-import logo from "@assets/kingdom-logo.png";
+import logo from "@/assets/kingdom-logo.png";
 import { USING_MOCK_API } from "@/api/client";
 import { NavGlyph } from "@/components/kit";
 import { Button } from "@/components/ui/button";
@@ -16,10 +16,12 @@ import { MOBILE_FIRST, NAVIGATION, ROLE_LABEL, ROLE_SCOPE, type NavGroup } from 
 import { accessFor, allowed } from "./routes";
 import { toggleTheme, useTheme } from "./theme";
 
-import { tl } from "@/lib/i18n";
+import { tl, useLang } from "@/lib/i18n";
 function useNav(): NavGroup[] {
   const { role, can } = useAuth();
-  return useMemo(() => (role ? NAVIGATION[role] : []).map((g) => ({ ...g, items: g.items.filter((i) => { const a = accessFor(i.href); return !a || allowed(a, role, can); }) })).filter((g) => g.items.length), [role, can]);
+  // The spread copies translated labels, so the language is a dependency (else a section title keeps the old language).
+  const lang = useLang();
+  return useMemo(() => (role ? NAVIGATION[role] : []).map((g) => ({ ...g, items: g.items.filter((i) => { const a = accessFor(i.href); return !a || allowed(a, role, can); }) })).filter((g) => g.items.length), [role, can, lang]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 const isActive = (location: string, href: string) => location === href || (href !== "/dashboard" && location.startsWith(`${href}/`));

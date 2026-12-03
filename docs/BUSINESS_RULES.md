@@ -9,6 +9,8 @@ Money is an **integer number of so'm**. Dates are branch-local calendar dates (`
 
 ## 1. Registration and enrollments
 
+0. **Course prices** (v2.7): only roles with `finance.read` set or change a course price (director; administrators have `courses.write` locked). A manager may create a course without a price; enrolling into a course that has no price is refused (422) until the director sets one.
+
 1. One form registers a student: personal data, branch, any number of courses (each = one group), and an optional first payment.
 2. The server generates, in one all-or-nothing transaction:
    - student ID `KE-<number>`,
@@ -58,6 +60,11 @@ An obligation is one month's charge of one enrollment. It is recomputed on every
 - `deadline = dueDate + graceDays`.
 - A started period with an unpaid balance is **overdue** when today > deadline. `overdueDays = today − deadline`.
 - Student **debt start date** = the day after the deadline of the oldest overdue period.
+- **"Today" is the Tashkent date** (UTC+5, no DST) for every due/overdue calculation, on the screen and in the API (`tashkentTodayIso` in `domain/billing.ts`) — never the device clock.
+- **Wording** (one shared helper, `dueState` → `dueText`/`graceNote` in `features/finance/components.tsx`), with due date D and grace g:
+  before D → "N kundan keyin" / "Ertaga"; on D → "Bugun to'lanadi"; D+1 … D+g → "Imtiyoz: N kun qoldi" (last day: "Imtiyozning oxirgi kuni"); after D+g → "N kun kechikkan".
+  Wherever a number of overdue days is shown, the grace is spelled out next to it ("muddat 19-noyabr + 3 kun imtiyoz"), so 19 Nov → 3 Dec reads "11 kun kechikkan", not 14.
+- The payment form separates the **overdue balance** (with its due date and days late) from the **next payment** (the next unpaid period that is not overdue, its own date and amount).
 
 ### 2.5 Statuses
 
@@ -144,15 +151,16 @@ These are **not** resolved by Kingdom Education yet. Each is either a configurab
    - 05 Chegirma va tuzatish — discounts, adjustments, refunds, voided and corrected payments, with the linked receipt and staff.
    - 06 Xarajatlar — **no source in the LMS**: the sheet stays empty with a note; nothing is invented. The summary shows expenses as "manba yo'q".
    The payment date is separate from the billing month; opening and closing balances are computed (closing = opening + charged − adjustments − received + refunds).
-4. **Scope** applies to every sheet: the director picks all branches or one; the manager views and exports any branch; the administrator only their own branch (`branchId` is pinned).
+4. **Scope** applies to every sheet: the director picks all branches or one; the administrator only their own branch (`branchId` is pinned). The manager has no access (v2.7).
 5. **Checks** (all must pass to approve): 03 receipts = 01 received − refunds; 03 allocations = receipts (each receipt once); 02 net = 01 charged; 02 discounts = 01 discounts; 04 closing = 01 debt; 04 advances = 01 advances; the roll-forward; every payment has receipt, method and staff.
 6. **Approval** (`accounting.approve`, director only): only finished months, only when checks pass; locks the month (409 on payments, voids, corrections, enrolment starts or price versions dated in it).
 7. **Correction version**: opened from the latest approved/archived version with a reason; the month unlocks while the draft exists; approving supersedes the previous version. All versions are kept. Approved reports can be archived.
-8. Teachers and students never see the report.
+8. Teachers, students and the manager (v2.7) never see the report.
+9. **Document status vs. checks** (v2.7). The status is one word beside the month and branch — *Tayyorlanmagan* (live), *Qoralama*, *Tasdiqlangan*, *Arxivda*, *Eskirgan versiya* — with one line on what it means. Reconciliation (*Moslik tekshiruvi*) is shown separately and never reads as approval. The workbook carries the same status on every sheet (row 3, "HUJJAT HOLATI: …"), in the file properties and in the draft file name (`-qoralama`, `-tayyorlanmagan`). Missing expenses are text, not 0: "Manba yo'q" in the summary cell and a line under the checks. The success message appears only after the download has been started.
 
 ## 7. Schedule, holidays and working hours
 
-1. Each branch has working days and hours. Lessons and groups outside them are refused (422).
+1. Each branch has working days and hours. Lessons and groups outside them are refused (422). **The same days drive the screens** (v2.7, `openWeekdays` in `features/timetable/schedule.ts`): the week view shows the open days of the branch in scope (all branches: the union), the day view steps over closed days, and the weekday pickers (recurring lesson, new group) disable closed days. A lesson that already exists on a closed day stays visible — its day is shown and marked *Dam olish* — so it can be moved or cancelled.
 2. Adding a holiday cancels that day's scheduled lessons (reason `Bayram: <name>`); removing it restores those lessons when no conflict exists. New groups skip holidays and closed days.
 3. Teacher, room (except online rooms) and group double-booking is a conflict (409) unless explicitly forced from the timetable. The form names the colliding lesson (date, time, group).
 4. **Recurring weekly schedule** (`PUT /groups/{id}/schedule`): group, weekdays, start, end, room; the group's own teacher. No dates: it applies from tomorrow — future lessons of the group without attendance are removed and 12 weeks are regenerated. A single date is chosen only for a one-off lesson.

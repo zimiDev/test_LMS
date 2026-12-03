@@ -94,7 +94,10 @@ export default function ReportsPage() {
     <Page>
       <PageHeader title={tl("Hisobotlar")} subtitle={monthly ? tl("Oylik buxgalteriya hisoboti") : `${fmt.date(from)} – ${fmt.date(to)} · ${scopeText}`}
         actions={!monthly && r.data && !r.data.missingSource && <Button variant="outline" onClick={() => exportRows(r.data!)} disabled={!r.data.rows.length}><Download />{tl("Excel")}</Button>} />
-      {!(monthly && state.detail) && <nav aria-label={tl("Hisobot bo'limlari")} className="-mx-3 flex gap-1.5 overflow-x-auto px-3 pb-1 md:mx-0 md:flex-wrap md:px-0">
+      {!(monthly && state.detail) && sections.length > 1 && <div className="sm:hidden">
+        <FilterSelect label={tl("Hisobot bo'limi")} className="w-full" value={section} onChange={(v) => v && setState({ section: v, detail: "" })} options={sections.map((x) => ({ value: x.key, label: x.label }))} />
+      </div>}
+      {!(monthly && state.detail) && <nav aria-label={tl("Hisobot bo'limlari")} className="hidden flex-wrap gap-1.5 sm:flex">
         {sections.map((s) => (
           <button key={s.key} type="button" aria-current={s.key === section ? "page" : undefined} onClick={() => setState({ section: s.key, detail: "" })}
             className={cn("h-9 shrink-0 rounded-md border px-3 text-[13px] font-semibold hover:bg-muted pointer-coarse:h-10", s.key === section && "border-primary bg-primary text-primary-foreground hover:bg-primary")}>{s.label}</button>

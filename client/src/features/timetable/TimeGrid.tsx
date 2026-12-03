@@ -34,9 +34,12 @@ type Props = {
   slotMinutes?: number;
   /** Fixed visible hours (e.g. a branch's working hours) instead of cropping to the lessons. */
   hoursRange?: [number, number];
+  /** Shown days the branch does not work (they appear only because lessons exist): marked, no "add lesson". */
+  closedDates?: string[];
 };
 
-export function TimeGrid({ dates, lessons, all, clashIndex, toneOf, selectedId, onSelect, onOpenDay, onMove, onlineRooms, compact, onCreateAt, slotMinutes = 90, hoursRange }: Props) {
+export function TimeGrid({ dates, lessons, all, clashIndex, toneOf, selectedId, onSelect, onOpenDay, onMove, onlineRooms, compact, onCreateAt, slotMinutes = 90, hoursRange, closedDates = [] }: Props) {
+  const closed = new Set(closedDates);
   const hourPx = compact ? 52 : 68;
   const scroller = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<LessonRow | null>(null);
@@ -94,14 +97,14 @@ export function TimeGrid({ dates, lessons, all, clashIndex, toneOf, selectedId, 
   };
   // Hovering empty space shows where a new lesson would go — only if that period is free in this view.
   const onHover = (e: MouseEvent<HTMLDivElement>, date: string) => {
-    if (!onCreateAt || drag || e.target !== e.currentTarget || ghost?.keyboard) return;
+    if (!onCreateAt || closed.has(date) || drag || e.target !== e.currentTarget || ghost?.keyboard) return;
     const start = slotAt(e);
     const next = isBusy(date, start) ? null : { date, start: toTime(start) };
     if (next?.date !== ghost?.date || next?.start !== ghost?.start) setGhost(next);
   };
   // A click or tap on empty space adds a lesson there (touch screens have no hover).
   const onEmptyClick = (e: MouseEvent<HTMLDivElement>, date: string) => {
-    if (!onCreateAt || drag || e.target !== e.currentTarget) return;
+    if (!onCreateAt || closed.has(date) || drag || e.target !== e.currentTarget) return;
     const start = slotAt(e);
     if (!isBusy(date, start)) { setGhost(null); onCreateAt(date, toTime(start)); }
   };
@@ -116,7 +119,7 @@ export function TimeGrid({ dates, lessons, all, clashIndex, toneOf, selectedId, 
     else if ((e.key === "ArrowRight" || e.key === "ArrowLeft") && dates[i + (e.key === "ArrowRight" ? 1 : -1)]) {
       e.preventDefault(); const next = dates[i + (e.key === "ArrowRight" ? 1 : -1)];
       colRefs.current.get(next)?.focus(); placeCursor(next, cur);
-    } else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (!isBusy(date, cur)) { setGhost(null); onCreateAt(date, toTime(cur)); } }
+    } else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (!closed.has(date) && !isBusy(date, cur)) { setGhost(null); onCreateAt(date, toTime(cur)); } }
   };
   const finish = () => {
     if (drag && drop && onMove && !(drop.date === drag.date && drop.start === drag.start)) onMove(drag, drop, drop.clashes);
@@ -136,7 +139,7 @@ export function TimeGrid({ dates, lessons, all, clashIndex, toneOf, selectedId, 
               return (
                 <button key={d} type="button" onClick={() => onOpenDay(d)} className="flex items-center gap-2 border-r px-3 py-2 text-left last:border-r-0 hover:bg-muted" aria-label={tl("{0}, {1} ta dars. Kun ko'rinishida ochish", uzDate.dayLong(d), count)}>
                   <span className={cn("grid h-8 w-8 shrink-0 place-items-center rounded-full text-[15px] font-bold", isToday ? "bg-primary text-primary-foreground" : "text-foreground")}>{Number(d.slice(8))}</span>
-                  <span className="min-w-0 leading-tight"><span className={cn("block text-xs font-semibold uppercase", isToday ? "text-primary" : "text-muted-foreground")}>{dates.length === 1 ? uzDate.weekday(d) : WEEKDAYS_SHORT[(new Date(`${d}T00:00:00`).getDay() + 6) % 7]}</span><span className="block text-[11px] text-muted-foreground">{tl("{0} dars", count)}</span></span>
+                  <span className="min-w-0 leading-tight"><span className={cn("block text-xs font-semibold uppercase", isToday ? "text-primary" : "text-muted-foreground")}>{dates.length === 1 ? uzDate.weekday(d) : WEEKDAYS_SHORT[(new Date(`${d}T00:00:00`).getDay() + 6) % 7]}</span><span className={cn("block text-[11px]", closed.has(d) ? "font-semibold text-warning" : "text-muted-foreground")}>{closed.has(d) ? tl("Dam olish · {0} dars", count) : tl("{0} dars", count)}</span></span>
                 </button>
               );
             })}
@@ -150,7 +153,7 @@ export function TimeGrid({ dates, lessons, all, clashIndex, toneOf, selectedId, 
               </div>
               {dates.map((d) => (
                 <div key={d} ref={(el) => { if (el) colRefs.current.set(d, el); else colRefs.current.delete(d); }}
-                  className={cn("relative border-r last:border-r-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", d === today && "bg-gold-soft/30", onCreateAt && "cursor-cell")}
+                  className={cn("relative border-r last:border-r-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", d === today && "bg-gold-soft/30", closed.has(d) && "bg-muted/60", onCreateAt && "cursor-cell")}
                   style={{ height: hours.length * hourPx, backgroundImage: `repeating-linear-gradient(to bottom, hsl(var(--border)) 0 1px, transparent 1px ${hourPx}px)` }}
                   tabIndex={onCreateAt ? 0 : undefined} role={onCreateAt ? "group" : undefined}
                   aria-label={onCreateAt ? tl("{0}: {1}. ↑ ↓ — vaqt, ← → — kun, Enter — dars qo'shish", uzDate.dayLong(d), ghost?.keyboard && ghost.date === d ? `${ghost.start}, ${ghost.busy ? "band" : tl("bo'sh")}` : tl("bo'sh vaqt tanlash")) : undefined}

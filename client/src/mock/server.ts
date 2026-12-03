@@ -7,7 +7,7 @@
  * Business rules: docs/BUSINESS_RULES.md. Contract: docs/API_CONTRACTS.md.
  */
 import { BRANCH_PINNED, DEFAULT_ROLE_PERMISSIONS, LOCKED_GRANTS, PERMISSIONS, ROLES, effectivePermissions, isLocked as roleLocked, type Permission, type Role } from "@/app/permissions";
-import type { LessonSheet,
+import type { AttendanceJournal, AttendanceJournalRow, LessonSheet,
   PlanCheck,
   AdminDashboard, AdminReport, AttendanceRecord, BillingSettings, BranchReport, Conflict, ConflictKind, DebtRow, Discount, Enrollment, FinanceSummary, Group, GroupRow,
   Lesson, LessonRow, MonthlyReport, MonthlyReportSummary, NetworkReport, Paged, Payment, PaymentRow, Person, ReportCard, ReportSectionKey, SectionReport, Session, SheetColumn, SheetRow,
@@ -16,12 +16,12 @@ import type { LessonSheet,
   AccountingMonthly,
 } from "@/api/contracts";
 import { ApiError } from "@/api/client";
-import { addDaysIso, currentVersion, monthOf, prevMonth } from "@/domain/billing";
+import { addDaysIso, currentVersion, monthOf, prevMonth, tashkentNowHm, tashkentTodayIso } from "@/domain/billing";
 import { buildMonthlyReport } from "./accounting";
 import { accountOf, invalidateLedger, signed, summaryOf } from "./ledger";
 import { addDays, addMinutes, buildSeed, isoDate, isoWeekday, MOCK_DB_VERSION, type MockDb } from "./seed";
 
-import { tl, tmap } from "@/lib/i18n";
+import { getLang, tl, tmap } from "@/lib/i18n";
 const STORAGE_KEY = "kingdom-lms-mock-db";
 let db: MockDb | null = null;
 
@@ -40,7 +40,7 @@ function getDb(): MockDb {
 /** Upgrades a stored demo database in place so existing records (attendance, grades, payments…) survive. */
 function migrate(data: MockDb): boolean {
   if (data.version === MOCK_DB_VERSION) return true;
-  if (![3, 4, 5, 6].includes(data.version)) return false;
+  if (![3, 4, 5, 6, 7].includes(data.version)) return false;
   if (data.version === 3) {
     // v4 (pilot 2026-12-02): attendance reporting is its own permission; payment methods no longer require a transaction number.
     (["director", "manager"] as const).forEach((r) => { const p = data.rolePermissions[r]; if (p && !p.includes("attendance.read")) p.push("attendance.read"); });
@@ -63,6 +63,8 @@ function migrate(data: MockDb): boolean {
   }
   // v7 (2026-12-02, roles v2.5): the director no longer takes payments or edits the timetable/groups.
   if (data.version < 7) { const d = data.rolePermissions.director; if (d) data.rolePermissions.director = d.filter((p) => !roleLocked("director", p)); }
+  // v8 (2026-12-03, roles v2.7): the manager has no finance (payments, debts, prices, financial reports).
+  if (data.version < 8) { const m = data.rolePermissions.manager; if (m) data.rolePermissions.manager = m.filter((p) => !roleLocked("manager", p)); }
   data.version = MOCK_DB_VERSION;
   try { store()?.setItem(STORAGE_KEY, JSON.stringify(data)); } catch { /* keep in memory */ }
   return true;
@@ -75,8 +77,8 @@ export function resetMockDb(now?: Date) { db = buildSeed(now); invalidateLedger(
 const fail = (status: number, message: string, details?: unknown): never => { throw new ApiError(status, message, details); };
 const clone = <T,>(v: T): T => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
 const nextId = (prefix: string) => `${prefix}-${(getDb().seq += 1)}`;
-const todayIso = () => isoDate(new Date());
-const nowHm = () => { const d = new Date(); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+const todayIso = () => tashkentTodayIso();
+const nowHm = () => tashkentNowHm();
 const fullName = (p: Person) => `${p.lastName} ${p.firstName}`.trim();
 const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : null);
 const avg = (xs: number[]) => (xs.length ? Math.round((xs.reduce((s, x) => s + x, 0) / xs.length) * 10) / 10 : null);
@@ -136,6 +138,36 @@ const FINANCE_KEYS = new Set(["monthlyFee", "priceHistory", "billing", "account"
 function redact(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(redact);
   if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).filter(([k]) => !FINANCE_KEYS.has(k)).map(([k, v]) => [k, redact(v)]));
+  return value;
+}
+
+// ---- default names in the reader's language (v2.7) -----------------------------------------
+/**
+ * Names the system set up itself — the five payment methods and rooms named "101-xona" — are shown in the
+ * current language ("Наличные", "Кабинет 101"). A name someone typed is stored data and stays as typed.
+ * Writes map a shown default back (storedName), so saving a form unchanged never stores the translation.
+ */
+const DEFAULT_NAMES = ["Naqd pul", "Plastik karta (Uzcard/Humo)", "Bank o'tkazmasi"];
+const ROOM_DEFAULT = /^(\d+)-xona$/;
+const NAME_KEYS = new Set(["name", "roomName", "methodName", "method"]);
+export function localName(name: string): string {
+  if (DEFAULT_NAMES.includes(name)) return tl(name);
+  const m = ROOM_DEFAULT.exec(name);
+  return m ? tl("{0}-xona", m[1]) : name;
+}
+function storedName(name: unknown): unknown {
+  if (typeof name !== "string") return name;
+  const t = name.trim();
+  const known = DEFAULT_NAMES.find((d) => tl(d) === t);
+  if (known) return known;
+  const [pre, post] = tl("{0}-xona", "#").split("#");
+  if (t.startsWith(pre) && t.endsWith(post) && /^\d+$/.test(t.slice(pre.length, t.length - post.length))) return `${t.slice(pre.length, t.length - post.length)}-xona`;
+  return name;
+}
+function localizeNames(value: unknown): unknown {
+  if (getLang() === "uz") return value;
+  if (Array.isArray(value)) return value.map(localizeNames);
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, typeof v === "string" && NAME_KEYS.has(k) ? localName(v) : localizeNames(v)]));
   return value;
 }
 
@@ -309,7 +341,7 @@ export function handleMockRequest<T>(req: MockRequest): T {
   try { ctx = req.token ? context(req.token) : null; } catch { ctx = null; }
   let safe = ctx && !can(ctx, "finance.read") && !isRole(ctx, "student") ? redact(result) : result;
   if (ctx && !can(ctx, "attendance.read") && !isRole(ctx, "teacher", "student")) safe = hideAttendance(safe);
-  return clone(safe) as T;
+  return clone(localizeNames(safe)) as T;
 }
 
 function route({ method, path, query, body, token }: MockRequest): unknown {
@@ -349,6 +381,9 @@ function route({ method, path, query, body, token }: MockRequest): unknown {
     case "lessons":
       if (method === "POST" && !id) { need(ctx, "lessons.write"); return createLesson(ctx, body); }
       return lessonsRoute(ctx, method, id, sub, query, body);
+    case "attendance":
+      if (method !== "GET" || id !== "journal") fail(404, tl("Topilmadi"));
+      return attendanceJournal(ctx, query);
     case "payments": return paymentsRoute(ctx, method, id, sub, query, body);
     case "adjustments": if (method !== "POST") fail(405, tl("Tuzatishni faqat yangi yozuv sifatida qo'shish mumkin.")); return createAdjustment(ctx, body);
     case "debts": if (method !== "GET") fail(405, tl("Qarz avtomatik hisoblanadi — uni qo'lda o'zgartirib bo'lmaydi.")); return debts(ctx, query);
@@ -482,12 +517,12 @@ function rooms(ctx: Ctx, method: string, id: string | undefined, query: any, bod
   if (method === "POST") {
     required(body, { name: tl("Nomi"), capacity: tl("Sig'im") });
     const branchId = ctx.user.branchId ?? body.branchId ?? fail(422, tl("Filialni tanlang"));
-    const r = { id: nextId("r"), name: body.name, capacity: Number(body.capacity), equipment: body.equipment ?? "", online: !!body.online, active: true, branchId: branchId as string };
+    const r = { id: nextId("r"), name: storedName(body.name) as string, capacity: Number(body.capacity), equipment: body.equipment ?? "", online: !!body.online, active: true, branchId: branchId as string };
     data.rooms.push(r); audit(ctx, "room.create", "room", r.id, r.name); persist(); return r;
   }
   const r = byId(data.rooms, id ?? "") ?? fail(404, tl("Xona topilmadi"));
   if (!inBranch(branchScope(ctx), r!.branchId)) fail(403, tl("Boshqa filial xonasi"));
-  Object.assign(r, pick(body, ["name", "capacity", "equipment", "online", "active"])); audit(ctx, "room.update", "room", r!.id, r!.name); persist(); return r;
+  Object.assign(r, pick({ ...body, name: body?.name === undefined ? undefined : storedName(body.name) }, ["name", "capacity", "equipment", "online", "active"])); audit(ctx, "room.update", "room", r!.id, r!.name); persist(); return r;
 }
 
 function courses(ctx: Ctx, method: string, id: string | undefined, sub: string | undefined, query: any, body: any) {
@@ -505,16 +540,20 @@ function courses(ctx: Ctx, method: string, id: string | undefined, sub: string |
   }
   need(ctx, "courses.write");
   const feeOf = (v: unknown) => { const n = Number(v); if (!Number.isInteger(n) || n < 0 || n > 100_000_000) fail(422, tl("Oylik narx butun son bo'lishi kerak (so'm).")); return n; };
+  // Prices are money (v2.7): only roles with finance.read set them. A course created without a price
+  // cannot take enrolments until the director sets one (buildEnrollment).
+  const pricing = can(ctx, "finance.read");
+  if (body?.monthlyFee !== undefined && body?.monthlyFee !== null && !pricing) fail(403, tl("Kurs narxini faqat direktor belgilaydi."));
   if (method === "POST") {
-    required(body, { name: tl("Nomi"), totalLessons: tl("Darslar soni"), monthlyFee: tl("Oylik narx") });
-    const fee = feeOf(body.monthlyFee);
+    required(body, { name: tl("Nomi"), totalLessons: tl("Darslar soni"), ...(pricing ? { monthlyFee: tl("Oylik narx") } : {}) });
+    const fee = pricing ? feeOf(body.monthlyFee) : undefined;
     const c = { id: nextId("c"), name: body.name, level: body.level ?? "", description: body.description ?? "", durationMonths: Number(body.durationMonths) || 1, totalLessons: Number(body.totalLessons), lessonMinutes: Number(body.lessonMinutes) || 90, active: true,
-      monthlyFee: fee, priceHistory: [{ from: todayIso(), fee, by: ctx.user.fullName }] };
-    data.courses.push(c); audit(ctx, "course.create", "course", c.id, `${c.name}; ${money(fee)}`); persist(); return c;
+      monthlyFee: fee, priceHistory: fee === undefined ? [] : [{ from: todayIso(), fee, by: ctx.user.fullName }] };
+    data.courses.push(c); audit(ctx, "course.create", "course", c.id, fee === undefined ? tl("{0}; narx belgilanmagan", c.name) : `${c.name}; ${money(fee)}`); persist(); return c;
   }
   const c = byId(data.courses, id ?? "") ?? fail(404, tl("Kurs topilmadi"));
   Object.assign(c, pick(body, ["name", "level", "description", "durationMonths", "totalLessons", "lessonMinutes", "active"]));
-  if (body?.monthlyFee !== undefined && feeOf(body.monthlyFee) !== c!.monthlyFee) {
+  if (body?.monthlyFee !== undefined && body?.monthlyFee !== null && feeOf(body.monthlyFee) !== c!.monthlyFee) {
     const fee = feeOf(body.monthlyFee);
     c!.priceHistory = [...(c!.priceHistory ?? []), { from: todayIso(), fee, by: ctx.user.fullName }];
     audit(ctx, "course.price", "course", c!.id, tl("{0}: {1} → {2} (faqat yangi yozilishlar uchun)", c!.name, money(c!.monthlyFee ?? 0), money(fee)));
@@ -638,6 +677,7 @@ function buildEnrollment(ctx: Ctx, student: Student, item: EnrollmentInput, tran
   if (!DATE.test(startDate)) fail(422, tl("Boshlanish sanasi noto'g'ri"));
   assertOpen(startDate);
   const course = byId(data.courses, group!.courseId)!;
+  if ((item.monthlyFee === undefined || item.monthlyFee === null) && (course.monthlyFee === undefined || course.monthlyFee === null)) fail(422, tl("{0} kursiga narx belgilanmagan — direktor narxni qo'ygandan keyin yozish mumkin.", course.name));
   const fee = item.monthlyFee === undefined || item.monthlyFee === null ? course.monthlyFee ?? 0 : Number(item.monthlyFee);
   if (!Number.isInteger(fee) || fee < 0) fail(422, tl("Oylik to'lov butun son bo'lishi kerak."));
   const mode = item.mode ?? data.billing.defaultMode;
@@ -1218,12 +1258,12 @@ function paymentMethods(ctx: Ctx, method: string, id: string | undefined, body: 
   if (method === "POST") {
     required(body, { name: tl("Nomi") });
     if (data.paymentMethods.some((m) => m.name.toLowerCase() === String(body.name).trim().toLowerCase())) fail(409, tl("Bunday to'lov usuli bor."));
-    const m = { id: nextId("pm"), name: String(body.name).trim(), active: true };
+    const m = { id: nextId("pm"), name: storedName(String(body.name).trim()) as string, active: true };
     data.paymentMethods.push(m); audit(ctx, "payment-method.create", "payment-method", m.id, m.name); persist(); return m;
   }
   const m = byId(data.paymentMethods, id ?? "") ?? fail(404, tl("Topilmadi"));
   if (body?.active === false && data.paymentMethods.filter((x) => x.active).length === 1) fail(422, tl("Kamida bitta faol to'lov usuli qolishi kerak."));
-  Object.assign(m, pick(body, ["name", "active"])); audit(ctx, "payment-method.update", "payment-method", m!.id, `${m!.name}${m!.active ? "" : tl(" (o'chirildi)")}`); persist(); return m;
+  Object.assign(m, pick({ ...body, name: body?.name === undefined ? undefined : storedName(body.name) }, ["name", "active"])); audit(ctx, "payment-method.update", "payment-method", m!.id, `${m!.name}${m!.active ? "" : tl(" (o'chirildi)")}`); persist(); return m;
 }
 function saveBilling(ctx: Ctx, body: any): BillingSettings {
   const data = getDb();
@@ -1344,7 +1384,7 @@ function adminDashboard(ctx: Ctx, query: any): AdminDashboard {
   const busyNow = new Set(todays.filter((l) => l.start <= now && now < l.end).map((l) => l.roomId));
   const freeRoomsNow = data.rooms.filter((r) => inBranch(scope, r.branchId) && r.active && !r.online && !busyNow.has(r.id)).map((r) => {
     const next = todays.find((l) => l.roomId === r.id && l.start > now);
-    return { id: r.id, name: r.name, freeUntil: next?.start ?? tl("kun oxirigacha") };
+    return { id: r.id, name: r.name, freeUntil: next?.start ?? null };
   });
   const horizon = isoDate(addDays(new Date(), 14));
   const window = lessons.filter((l) => l.date >= today && l.date <= horizon && l.status !== "cancelled");
@@ -1421,6 +1461,40 @@ function branchReport(branchId: string, months = 6): BranchReport {
     rooms, groups: groups.map((g) => { const r = groupRow(g); return { id: g.id, name: g.name, enrolled: r.enrolled, capacity: g.capacity, attendanceRate: r.attendanceRate }; }),
   };
 }
+/**
+ * GET /attendance/journal — one row per held/planned lesson for reviewing attendance (manager, director).
+ * Read-only; needs attendance.read. Cancelled lessons are left out.
+ */
+function attendanceJournal(ctx: Ctx, query: any): AttendanceJournal {
+  need(ctx, "attendance.read");
+  const data = getDb(); const today = todayIso(); const now = nowHm();
+  const from = DATE.test(String(query.from ?? "")) ? String(query.from) : today;
+  const to = DATE.test(String(query.to ?? "")) ? String(query.to) : from;
+  if (from > to) fail(422, tl("Davr boshi oxiridan keyin bo'lmasin"));
+  if (diffDaysIso(to, from) > 62) fail(422, tl("Davr ko'pi bilan 62 kun bo'lsin"));
+  const groups = new Map(visibleGroups(ctx, query.branchId).map((g) => [g.id, g]));
+  const groupId = typeof query.groupId === "string" && query.groupId ? query.groupId : null;
+  const rows: AttendanceJournalRow[] = data.lessons
+    .filter((l) => groups.has(l.groupId) && (!groupId || l.groupId === groupId) && l.status !== "cancelled" && l.date >= from && l.date <= to)
+    .sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start))
+    .map((l) => {
+      const r = lessonRow(l);
+      const recs = data.attendance[l.id] ?? [];
+      const started = l.date < today || (l.date === today && l.start <= now);
+      const status: AttendanceJournalRow["status"] = l.attendanceTaken ? "taken" : started ? "missing" : "not_started";
+      return {
+        lessonId: l.id, date: l.date, start: l.start, end: l.end, groupId: l.groupId, groupName: r.groupName, courseName: r.courseName,
+        branchId: l.branchId, branchName: byId(data.branches, l.branchId)?.name ?? "—", teacherName: r.teacherName, roomName: r.roomName,
+        students: l.attendanceTaken ? recs.length : r.studentCount, status,
+        absent: l.attendanceTaken ? recs.filter((x) => x.mark === "absent").length : null,
+        late: l.attendanceTaken ? recs.filter((x) => x.mark === "late").length : null,
+      };
+    });
+  const count = (s: AttendanceJournalRow["status"]) => rows.filter((x) => x.status === s).length;
+  return { from, to, rows, totals: { lessons: rows.length, taken: count("taken"), missing: count("missing"), notStarted: count("not_started"), absent: rows.reduce((t, x) => t + (x.absent ?? 0), 0) } };
+}
+const diffDaysIso = (later: string, earlier: string) => Math.round((new Date(`${later}T00:00:00Z`).getTime() - new Date(`${earlier}T00:00:00Z`).getTime()) / 86400000);
+
 function reports(ctx: Ctx, kind: string | undefined, query: any): unknown {
   const data = getDb();
   if (kind === "admin") {

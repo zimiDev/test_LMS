@@ -6,7 +6,7 @@ import { api } from "@/api/endpoints";
 import { useApi } from "@/api/hooks";
 import { EmptyState, ErrorState, Modal, Money, MoneyBadge, Page, PageHeader, PageLoading, Panel, fmt } from "@/components/kit";
 import { Button } from "@/components/ui/button";
-import { ObligationBadge, Receipt, printReceipt } from "@/features/finance/components";
+import { ObligationBadge, Receipt, accountDueText, graceNote, obligationDueText, printReceipt } from "@/features/finance/components";
 
 import { tl, tlx } from "@/lib/i18n";
 export default function MyPaymentsPage() {
@@ -25,7 +25,7 @@ export default function MyPaymentsPage() {
       <section className={`rounded-lg border-2 p-4 ${a.overdue > 0 ? "border-destructive bg-danger-soft" : "border-gold bg-card"}`} aria-label={tl("Hozirgi holat")}>
         <MoneyBadge kind="account" value={a.status} />
         <b className={`num mt-2 block text-2xl ${a.debt > 0 ? "text-destructive" : "text-success"}`}>{a.debt > 0 ? fmt.money(a.debt) : tl("Qarzingiz yo'q")}</b>
-        {a.overdue > 0 && <p className="mt-1 text-[13px] font-semibold text-destructive">{tlx("To'lov muddati {0} kun o'tgan ({1} dan beri)", a.overdueDays, a.debtStartDate && fmt.date(a.debtStartDate))}</p>}
+        {a.overdue > 0 && <p className="mt-1 text-[13px] font-semibold text-destructive">{accountDueText(a)} ({graceNote(a.overdueDueDate, a.graceDays)})</p>}
         {a.credit > 0 && <p className="mt-1 text-[13px]">{tl("Oldindan to'langan:")}{" "}<Money value={a.credit} tone="credit" /></p>}
         {a.nextDueDate && <p className="mt-1 text-[13px]">{tl("Keyingi to'lov:")}{" "}<b>{fmt.date(a.nextDueDate)}</b> · <span className="num">{fmt.money(a.nextDueAmount)}</span></p>}
       </section>
@@ -34,7 +34,7 @@ export default function MyPaymentsPage() {
         {open.length === 0 ? <EmptyState title={tl("Ochiq to'lov yo'q")} /> : (
           <ul className="divide-y text-[13px]">{open.map((o) => (
             <li key={o.id} className="flex items-center justify-between gap-3 px-4 py-3">
-              <span className="min-w-0"><b>{fmt.month(o.month)} · {course(o.enrollmentId)}</b><span className="block text-muted-foreground">{tl("Muddat:")}{" "}{fmt.date(o.dueDate)}{o.status === "overdue" && <span className="font-semibold text-destructive">{tlx("· {0} kun kechikdi", o.overdueDays)}</span>}</span></span>
+              <span className="min-w-0"><b>{fmt.month(o.month)} · {course(o.enrollmentId)}</b><span className="block text-muted-foreground">{tl("Muddat:")}{" "}{fmt.date(o.dueDate)}{obligationDueText(o) && <span className={o.status === "overdue" ? "font-semibold text-destructive" : undefined}> · {obligationDueText(o)}</span>}</span></span>
               <span className="shrink-0 text-right"><Money value={o.balance} tone={o.status === "overdue" ? "debt" : undefined} /><span className="block"><ObligationBadge o={o} /></span></span>
             </li>
           ))}</ul>

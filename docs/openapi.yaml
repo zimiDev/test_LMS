@@ -156,6 +156,16 @@ paths:
     post: { tags: [schedule], parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: Lesson } } }
   /lessons/{id}/restore:
     post: { tags: [schedule], parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: Lesson } } }
+  /attendance/journal:
+    get:
+      tags: [schedule]
+      description: "attendance.read (director, manager; v2.7). Read-only attendance journal: one row per non-cancelled lesson with status taken|missing|not_started and absent count (null unless taken). Defaults to today; range at most 62 days."
+      parameters:
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
+        - { $ref: "#/components/parameters/branchId" }
+        - { name: groupId, in: query, schema: { type: string } }
+      responses: { "200": { description: "AttendanceJournal { from, to, rows: AttendanceJournalRow[], totals: { lessons, taken, missing, notStarted, absent } }" }, "403": { $ref: "#/components/responses/Error" }, "422": { $ref: "#/components/responses/Error" } }
   /lessons/{id}/sheet:
     get: { tags: [schedule], description: "Never creates records. LessonSheet { lesson, records[] (mark null until saved), editable, saved, editableUntil }", parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: LessonSheet } } }
     put: { tags: [schedule], description: "attendance.write: teacher on own lesson until lesson date + attendanceEditDays; director on any held lesson. Every roster student must be marked present|late|absent|excused.", parameters: [{ $ref: "#/components/parameters/id" }], responses: { "200": { description: LessonSheet }, "403": { $ref: "#/components/responses/Error" }, "422": { $ref: "#/components/responses/Error" } } }
@@ -231,7 +241,7 @@ paths:
     post: { tags: [accounting], parameters: [{ $ref: "#/components/parameters/id" }], requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/Reason" } } } }, responses: { "200": { description: "New draft version" } } }
 
   /dashboards/admin:
-    get: { tags: [reports], parameters: [{ $ref: "#/components/parameters/branchId" }], responses: { "200": { description: "AdminDashboard (+finance for finance roles)" } } }
+    get: { tags: [reports], parameters: [{ $ref: "#/components/parameters/branchId" }], responses: { "200": { description: "AdminDashboard (+finance for finance roles). freeRoomsNow[].freeUntil: HH:MM or null (free until end of day)" } } }
   /reports/admin:
     get: { tags: [reports], responses: { "200": { description: AdminReport } } }
   /reports/branch:
@@ -395,6 +405,9 @@ components:
         oldestUnpaidMonth: { type: [string, "null"] }
         nextDueDate: { type: [string, "null"] }
         nextDueAmount: { $ref: "#/components/schemas/Money" }
+        overdueDueDate: { type: [string, "null"], description: "Due date (not deadline) of the oldest overdue period; overdueDays counts from overdueDueDate + graceDays (v2.7)" }
+        graceDays: { type: integer, description: "Grace days applied (billing settings), shown next to overdue days" }
+        nextDeadline: { type: [string, "null"], description: "nextDueDate + graceDays" }
         status: { type: string, enum: [clear, due_soon, overdue, advance] }
     StudentAccount:
       allOf:

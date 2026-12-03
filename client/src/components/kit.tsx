@@ -11,6 +11,7 @@ import {
 import type { ApiError } from "@/api/client";
 import type { AccountStatus, AttendanceMark, EnrollmentStatus, LessonStatus, ObligationStatus, Person, ReportStatus } from "@/api/contracts";
 import type { NavIcon } from "@/app/permissions";
+import { tashkentTodayIso } from "@/domain/billing";
 import { Badge, type BadgeProps } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -54,7 +55,8 @@ export const fmt = {
   month: (ym: string) => uzMonth(ym),
 };
 export const WEEKDAYS = tmap(["Du", "Se", "Ch", "Pa", "Ju", "Sh", "Ya"]);
-export const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+/** Today on the Tashkent calendar (see domain/billing.ts). */
+export const todayIso = () => tashkentTodayIso();
 export const shiftIso = (iso: string, days: number) => { const d = parse(iso); d.setDate(d.getDate() + days); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 
 // ---- icons -------------------------------------------------------------------------------
@@ -211,6 +213,16 @@ export function StatusBadge({ kind, value }: { kind: "enrollment"; value: Enroll
 const ACCOUNT: Record<AccountStatus, [string, BadgeProps["variant"]]> = tmap({ clear: ["To'langan", "success"], due_soon: ["To'lov kutilmoqda", "warning"], overdue: ["Qarzdor", "destructive"], advance: ["Avans", "gold"] }, ["0"]);
 const OBLIGATION: Record<ObligationStatus, [string, BadgeProps["variant"]]> = tmap({ paid: ["To'langan", "success"], partial: ["Qisman", "warning"], pending: ["Kutilmoqda", "secondary"], overdue: ["Muddati o'tgan", "destructive"], frozen: ["Muzlatilgan", "secondary"], upcoming: ["Kelgusi oy", "outline"] }, ["0"]);
 const REPORT: Record<ReportStatus, [string, BadgeProps["variant"]]> = tmap({ live: ["Tayyorlanmagan", "outline"], draft: ["Qoralama", "warning"], approved: ["Tasdiqlangan", "success"], archived: ["Arxivda", "secondary"], superseded: ["Eskirgan versiya", "outline"] }, ["0"]);
+/** Document status of a monthly report: one word (screen badge, Excel banner) and what it means. Reconciliation checks are separate. */
+export const reportStatusLabel = (s: ReportStatus) => REPORT[s][0];
+const REPORT_MEANING: Record<ReportStatus, string> = tmap({
+  live: "Hisobot tayyorlanmagan — raqamlar joriy yozuvlardan hisoblangan va o'zgarishi mumkin.",
+  draft: "Tasdiqlanmagan qoralama — raqamlar hali o'zgarishi mumkin.",
+  approved: "Tasdiqlangan — oy yopilgan, raqamlar o'zgarmaydi.",
+  archived: "Arxivdagi tasdiqlangan versiya.",
+  superseded: "Bu versiya yangi tuzatish versiyasi bilan almashtirilgan.",
+});
+export const reportStatusMeaning = (s: ReportStatus) => REPORT_MEANING[s];
 export const ACCOUNT_LABEL = Object.fromEntries(Object.entries(ACCOUNT).map(([k, [l]]) => [k, l])) as Record<AccountStatus, string>;
 export function MoneyBadge({ kind, value }: { kind: "account"; value: AccountStatus } | { kind: "obligation"; value: ObligationStatus } | { kind: "report"; value: ReportStatus }) {
   const [label, variant] = kind === "account" ? ACCOUNT[value] : kind === "obligation" ? OBLIGATION[value] : REPORT[value];
@@ -283,8 +295,16 @@ type TableProps<T> = {
   /** Server paging: pass total + page + onPage. Without it the table pages on the client. */
   server?: { total: number; page: number; pageSize: number; onPage: (page: number) => void };
   caption: string;
+  /**
+   * Phones (< 640 px): one card per row instead of the wide table, so the key facts and the main
+   * action fit without sideways scrolling. Same click rule as table rows: the card opens, inner
+   * buttons/links keep their own action.
+   */
+  mobile?: (row: T) => ReactNode;
 };
-function DataTableInner<T>({ columns, rows, rowKey, loading, error, onRetry, onRowClick, rowLabel, selectedKey, empty, pageSize = 50, server, caption }: TableProps<T>) {
+/** Ignore clicks that started on an inner control (the row/card itself opens the record). */
+const fromControl = (e: { target: EventTarget }) => !!(e.target as HTMLElement).closest("a,button,input,select,label");
+function DataTableInner<T>({ columns, rows, rowKey, loading, error, onRetry, onRowClick, rowLabel, selectedKey, empty, pageSize = 50, server, caption, mobile }: TableProps<T>) {
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 } | null>(null);
   const [page, setPage] = useState(1);
   useEffect(() => setPage(1), [rows?.length]);
@@ -304,7 +324,20 @@ function DataTableInner<T>({ columns, rows, rowKey, loading, error, onRetry, onR
   if (error) return <ErrorState error={error} onRetry={onRetry} />;
   return (
     <div>
-      <div className="overflow-x-auto">
+      {mobile && (
+        <ul className="divide-y sm:hidden" aria-label={caption}>
+          {loading && !rows ? Array.from({ length: 6 }, (_, i) => <li key={i} className="px-4 py-3"><Skeleton className="w-3/4" /></li>)
+            : visible.map((row) => (
+              <li key={rowKey(row)} tabIndex={onRowClick ? 0 : undefined} aria-label={onRowClick && rowLabel ? rowLabel(row) : undefined}
+                onClick={onRowClick ? (e) => { if (!fromControl(e)) onRowClick(row); } : undefined}
+                onKeyDown={onRowClick ? (e) => { if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return; e.preventDefault(); onRowClick(row); } : undefined}
+                className={cn("px-4 py-3", onRowClick && "cursor-pointer active:bg-muted focus-visible:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring")}>
+                {mobile(row)}
+              </li>
+            ))}
+        </ul>
+      )}
+      <div className={cn("overflow-x-auto", mobile && "hidden sm:block")}>
         <table className="w-full border-collapse text-[13px]">
           <caption className="sr-only">{caption}</caption>
           <thead>
@@ -325,7 +358,7 @@ function DataTableInner<T>({ columns, rows, rowKey, loading, error, onRetry, onR
               return (
                 <tr key={key} aria-selected={selectedKey === key || undefined}
                   // Clickable rows: whole row opens, inner links/buttons keep their own action; Enter/Space from the keyboard.
-                  onClick={onRowClick ? (e) => { if ((e.target as HTMLElement).closest("a,button,input,select,label")) return; onRowClick(row); } : undefined}
+                  onClick={onRowClick ? (e) => { if (fromControl(e)) return; onRowClick(row); } : undefined}
                   onKeyDown={onRowClick ? (e) => { if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return; e.preventDefault(); onRowClick(row); } : undefined}
                   tabIndex={onRowClick ? 0 : undefined} aria-label={onRowClick && rowLabel ? rowLabel(row) : undefined}
                   className={cn("border-b last:border-b-0 hover:bg-muted/60", onRowClick && "cursor-pointer focus-visible:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", selectedKey === key && "bg-accent hover:bg-accent")}>

@@ -21,9 +21,14 @@ All mock passwords: `demo1234`. Details: [`docs/ROLE_PERMISSIONS.md`](docs/ROLE_
 Requires Node.js 18+ and npm.
 
 ```bash
-npm install
+npm install        # or `npm ci` for a clean install from package-lock.json
 npm run dev        # http://localhost:5000 (mock API, demo data in the browser)
+
+npm run build      # production build → dist/public
+npm run start      # serve that build (vite preview, http://localhost:4173)
 ```
+
+Entry points: `client/index.html` → `client/src/main.tsx` → `client/src/App.tsx` (sign-in gate) → `client/src/app/routes.ts` (pages). Vite's root is `client/` (`vite.config.ts`).
 
 | Script | What it does |
 | --- | --- |
@@ -60,13 +65,15 @@ client/
     components/         kit.tsx (design-system components), Bars, LanguageSwitcher; ui/ = shadcn primitives in use
     lib/                format.ts · i18n.ts + i18n.ru.ts · excel.ts · accountingExcel.ts · utils
     hooks/              toast and mobile helpers
-attached_assets/        brand logo (imported as @assets/…)
+    assets/             kingdom-logo.png (imported in code, hashed by Vite)
 scripts/ui-check.mjs    browser verification script
 docs/                   rules, permissions, API contract, design, checklist
-archive/                v1 code kept for reference only — not built
+  audits/               dated audit reports
 ```
 
-Path aliases: `@/` → `client/src`, `@assets/` → `attached_assets` (`vite.config.ts`, `tsconfig.json`).
+The v1 code that used to live in `archive/` was removed; it is recoverable from Git — see [`docs/LEGACY_CODE.md`](docs/LEGACY_CODE.md).
+
+Path alias: `@/` → `client/src` (`vite.config.ts`, `tsconfig.json`). Files that must keep a fixed URL (the favicon) go in `client/public/`; files used from code go in `client/src/assets/` and are imported.
 
 ## Documentation
 
@@ -77,3 +84,5 @@ Path aliases: `@/` → `client/src`, `@assets/` → `attached_assets` (`vite.con
 - [`docs/DESIGN.md`](docs/DESIGN.md) — design system usage and Uzbek terminology
 - [`docs/CHECKLIST.md`](docs/CHECKLIST.md) — verification status
 - [`docs/frontend-handoff.md`](docs/frontend-handoff.md) — backend handoff report, a dated snapshot (2026-12-02); some file paths in it have since changed
+- [`docs/audits/LMS_AUDIT_REPORT.md`](docs/audits/LMS_AUDIT_REPORT.md) — repository audit, a dated snapshot (2026-12-03, commit `f50219a`)
+- [`docs/LEGACY_CODE.md`](docs/LEGACY_CODE.md) — what the removed v1 `archive/` held and how to recover it

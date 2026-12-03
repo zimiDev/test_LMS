@@ -4,6 +4,7 @@ import { useApi } from "@/api/hooks";
 import { useSession } from "@/app/auth";
 import { EmptyState, ErrorState, Kpi, Page, PageHeader, Panel, Skeleton, fmt, shiftIso, todayIso } from "@/components/kit";
 import { Badge } from "@/components/ui/badge";
+import { accountDueText } from "@/features/finance/components";
 
 import { tl, tlx } from "@/lib/i18n";
 export default function StudentDashboard() {
@@ -36,7 +37,7 @@ export default function StudentDashboard() {
               <span className="flex flex-col gap-1">
                 <span className="text-[13px] text-muted-foreground">{tl("To'lov")}</span>
                 <b className={account.data.overdue > 0 ? "num text-xl text-destructive" : "num text-xl"}>{fmt.money(account.data.debt)}</b>
-                <span className="text-[13px]">{account.data.overdue > 0 ? <span className="font-semibold text-destructive">{tlx("Muddati {0} kun o'tgan", account.data.overdueDays)}</span> : account.data.nextDueDate ? <>{tl("To'lash muddati:")}{" "}<b>{fmt.date(account.data.nextDueDate)}</b></> : null}</span>
+                <span className="text-[13px]">{account.data.overdue > 0 ? <span className="font-semibold text-destructive">{accountDueText(account.data)}</span> : account.data.nextDueDate ? <>{tl("To'lash muddati:")}{" "}<b>{fmt.date(account.data.nextDueDate)}</b></> : null}</span>
               </span>
             ) : (
               <span className="flex flex-col gap-1">

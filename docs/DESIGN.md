@@ -24,7 +24,7 @@ The UI implements the **Kingdom Education Design System** (tokens in `client/src
 | Font | Plus Jakarta Sans, 14/20 body, tabular numbers via `.num` | |
 | Radius | 12 px cards (`--radius`), 6 px controls | |
 
-Dark mode mirrors every token (`.dark`). Logo: `attached_assets/kingdom-logo.png` (login, sidebar, receipts).
+Dark mode mirrors every token (`.dark`). Logo: `client/src/assets/kingdom-logo.png` (login, sidebar, receipts).
 
 ## Components (kit.tsx)
 
@@ -48,13 +48,16 @@ Payment status of a month (`ObligationBadge`) — partial and overdue are indepe
 | To'langan | green | month fully paid |
 | Muddati kelmagan | grey | not due yet (also future months) |
 | Bugun to'lanadi | amber | due date is today |
+| Imtiyoz muddatida | amber | past the due date, inside the grace days (not late yet) |
 | Qisman to'langan | amber | part paid, not late |
 | Muddati o'tgan (+ "qisman" chip) | red | past the deadline; chip when part was paid |
 | Muzlatilgan | grey | frozen, not charged |
 
-Lateness is always written as words: **"12 kun kechikkan"**, "Bugun to'lanadi", "Ertaga", "3 kundan keyin" (`dueText`).
+Lateness is always written as words: **"12 kun kechikkan"**, "Bugun to'lanadi", "Imtiyoz: 2 kun qoldi", "Imtiyozning oxirgi kuni", "Ertaga", "3 kundan keyin" (`dueText(dueDate, graceDays)`, Tashkent date). Overdue days are counted after the grace days, so the grace is always written next to them: "11 kun kechikkan · muddat 19-noyabr + 3 kun imtiyoz" (`graceNote`).
 
-Student account (`MoneyBadge kind="account"`): To'langan · To'lov kutilmoqda · Qarzdor · Avans. Monthly report: Qoralama · Tasdiqlangan · Arxivda · Eskirgan versiya.
+Student account (`MoneyBadge kind="account"`): To'langan · To'lov kutilmoqda · Qarzdor · Avans. Monthly report document status (one badge beside month and branch, with one line of meaning — `reportStatusLabel`/`reportStatusMeaning`): Tayyorlanmagan · Qoralama · Tasdiqlangan · Arxivda · Eskirgan versiya. Reconciliation (*Moslik tekshiruvi*) is a separate block and never uses these words.
+
+Phones (< 640 px): lists that carry an action use `DataTable mobile=` cards (name, group, status/amount, action; whole card opens the record, the action button does not); page filters fold under one *Filtrlar* button with a count; tab strips that would clip become a select.
 
 ## Workspace patterns (v2.1 operational redesign)
 

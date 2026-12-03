@@ -9,10 +9,10 @@ Legend: ✅ verified · ⚠️ verified with a known limitation · ⏳ needs the
 
 | Check | Result |
 | --- | --- |
-| Unit + contract tests | ✅ 69/69 (billing engine 17, API workflows 52) |
+| Unit + contract tests | ✅ 106/106 (2026-12-03, v2.7: billing incl. overdue boundaries, API workflows incl. manager without money and attendance journal, workbook read-back, timetable day rule, default-name localization) |
 | TypeScript | ✅ no errors |
 | Production build | ✅ static `dist/public`; exceljs loads only on Excel export |
-| Browser workflows | ✅ 19/19 (full run + quick re-run after fixes) |
+| Browser workflows | ✅ 54/54 Uzbek (full run; 6 updated for v2.7 re-run and passing) · Russian run ✅ |
 | Measured tasks | ✅ 7/7 |
 | Dead-button sweep | ✅ 404 distinct buttons across all roles (full run); 0 without effect |
 | Page-wide horizontal overflow at 360 / 768 / 1440 | ✅ none on 118 screenshots (wide tables scroll inside their own box) |
@@ -23,7 +23,11 @@ Legend: ✅ verified · ⚠️ verified with a known limitation · ⏳ needs the
 
 | Workflow | Role / size | Status |
 | --- | --- | --- |
-| Finance hidden from navigation and blocked by URL; student profile without money | Manager · desktop | ✅ |
+| v2.7: no money anywhere (nav, dashboard, search, profile, reports, URLs); Davomat journal → read-only roster, group → attendance history | Manager · desktop | ✅ |
+| v2.7: phone 390 — student cards (name, group, amount, To'lov; card opens profile, To'lov opens only the payment form); timetable *Filtrlar* with count; report section select | Admin · phone | ✅ |
+| v2.7: week shows branch days only, day view skips Sunday, recurring picker disables closed days | Admin · desktop | ✅ |
+| v2.7: monthly report status beside month/branch, separate reconciliation, expenses "bu 0 emas", draft file `-qoralama.xlsx`, toast after download | Director · desktop | ✅ |
+| v2.7: course price set by the director persists; manager sees no price | Director, Manager · desktop | ✅ |
 | Register with first payment, receipt and ID; duplicate phone → enroll the existing student | Admin · desktop | ✅ |
 | Payment from the debtor list: course → amount → method, preview, double click = one payment, list updates | Admin · desktop | ✅ |
 | Click payment from the profile, student preselected, **no transaction number**; header balances and history update | Admin · desktop | ✅ |

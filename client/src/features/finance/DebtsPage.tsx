@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { downloadWorksheet } from "@/lib/excel";
 import { useBranches } from "@/features/shared/refs";
 import { cn } from "@/lib/utils";
-import { DebtBadge, PaymentDialog, Stat, dueText } from "./components";
+import { DebtBadge, PaymentDialog, Stat, accountDueText, graceNote } from "./components";
 
 import { tl } from "@/lib/i18n";
 type Filter = "overdue" | "today" | "due_soon" | "all";
@@ -37,7 +37,7 @@ export default function DebtsPage() {
     { key: "c", header: tl("Kurs"), cell: (r) => <span className="text-[13px]">{r.courses || r.groups || "—"}</span> },
     { key: "d", header: tl("Qarz summasi"), align: "right", cell: (r) => <span className="flex flex-col items-end"><Money value={r.debt || r.nextDueAmount} tone={r.overdue ? "debt" : undefined} />{r.overdue > 0 && r.overdue !== r.debt && <span className="num text-xs text-destructive">{tl("{0} kechikkan", fmt.amount(r.overdue))}</span>}</span>, sortValue: (r) => r.debt },
     { key: "m", header: tl("To'lov muddati"), cell: (r) => <span className="num text-[13px]">{r.oldestDueDate ? fmt.date(r.oldestDueDate) : "—"}</span>, sortValue: (r) => r.oldestDueDate ?? "" },
-    { key: "k", header: tl("Kechikish"), cell: (r) => <span className="flex flex-col items-start gap-1"><span className={cn("text-[13px] font-semibold", r.overdueDays ? "text-destructive" : r.dueToday ? "text-warning" : "text-muted-foreground")}>{dueText(r.oldestDueDate, r.overdueDays)}</span><DebtBadge r={r} /></span>, sortValue: (r) => r.overdueDays },
+    { key: "k", header: tl("Kechikish"), cell: (r) => <span className="flex flex-col items-start gap-1"><span className={cn("text-[13px] font-semibold", r.overdueDays ? "text-destructive" : r.dueToday ? "text-warning" : "text-muted-foreground")}>{accountDueText(r, r.oldestDueDate)}</span>{r.overdue > 0 && <span className="text-xs text-muted-foreground">{graceNote(r.overdueDueDate, r.graceDays)}</span>}<DebtBadge r={r} /></span>, sortValue: (r) => r.overdueDays },
     { key: "l", header: tl("Oxirgi to'lov"), cell: (r) => r.lastPaymentDate ? <span className="num text-[13px]">{fmt.date(r.lastPaymentDate)}<span className="block text-xs text-muted-foreground">{fmt.money(r.lastPaymentAmount)}</span></span> : <span className="text-[13px] text-muted-foreground">{tl("To'lamagan")}</span>, sortValue: (r) => r.lastPaymentDate ?? "" },
     { key: "x", header: tl("Amal"), align: "right", cell: (r) => <span className="flex justify-end gap-1">{can("payments.write") && <Button size="sm" onClick={() => setPaying(r.studentId)}>{tl("To'lov")}</Button>}<Button asChild size="sm" variant="ghost"><Link href={`/students/${r.studentId}?tab=money`}>{tl("Profil")}</Link></Button></span> },
   ];

@@ -22,6 +22,32 @@ export const addDaysIso = (iso: string, n: number) => { const d = parse(iso); d.
 export const daysInMonth = (y: number, m0: number) => new Date(y, m0 + 1, 0).getDate();
 export const monthOf = (iso: string) => iso.slice(0, 7);
 export const diffDays = (later: string, earlier: string) => Math.round((parse(later).getTime() - parse(earlier).getTime()) / 86400000);
+/** Tashkent is UTC+5 all year (no daylight saving). Date-only comparisons use the Tashkent calendar date, whatever zone the device clock is in. */
+const TASHKENT_OFFSET_MS = 5 * 3600_000;
+const tashkent = (now: Date) => new Date(now.getTime() + TASHKENT_OFFSET_MS);
+export const tashkentTodayIso = (now: Date = new Date()) => { const t = tashkent(now); return `${t.getUTCFullYear()}-${pad(t.getUTCMonth() + 1)}-${pad(t.getUTCDate())}`; };
+export const tashkentNowHm = (now: Date = new Date()) => { const t = tashkent(now); return `${pad(t.getUTCHours())}:${pad(t.getUTCMinutes())}`; };
+
+/**
+ * Where one unpaid month stands on `today` (§2.4). The single source for every
+ * "Bugun to'lanadi / N kun kechikkan" text: dashboard, debts, student card, payment form.
+ * - before the due date: upcoming (days until it; 1 = tomorrow)
+ * - on the due date: today
+ * - after the due date up to the deadline (dueDate + graceDays): grace — not overdue yet
+ * - after the deadline: overdue, counted from the deadline
+ */
+export type DueState =
+  | { kind: "upcoming"; days: number }
+  | { kind: "today" }
+  | { kind: "grace"; daysLeft: number; deadline: string }
+  | { kind: "overdue"; days: number; deadline: string };
+export function dueState(dueDate: string, graceDays: number, today: string): DueState {
+  const deadline = addDaysIso(dueDate, Math.max(0, graceDays));
+  if (today < dueDate) return { kind: "upcoming", days: diffDays(dueDate, today) };
+  if (today === dueDate) return { kind: "today" };
+  if (today <= deadline) return { kind: "grace", daysLeft: diffDays(deadline, today), deadline };
+  return { kind: "overdue", days: diffDays(today, deadline), deadline };
+}
 /** Same day-of-month `k` months later; the 31st becomes the last day of shorter months. */
 export function addMonthsClamped(anchorIso: string, k: number) {
   const a = parse(anchorIso);
@@ -206,9 +232,12 @@ export function computeAccount(drafts: Obligation[], payments: Payment[], adjust
     allocations: allocations.filter((x) => x.amount > 0),
     charged, paid, debt, credit, overdue,
     overdueDays: firstLate ? diffDays(asOf, firstLate.deadline) : 0,
+    overdueDueDate: firstLate?.dueDate ?? null,
+    graceDays: s.graceDays,
     debtStartDate: firstLate ? addDaysIso(firstLate.deadline, 1) : null,
     oldestUnpaidMonth: oldestOpen?.month ?? null,
     nextDueDate: next?.dueDate ?? null,
+    nextDeadline: next?.deadline ?? null,
     nextDueAmount: next?.balance ?? 0,
     status: overdue > 0 ? "overdue" : dueSoon || debt > 0 ? "due_soon" : credit > 0 ? "advance" : "clear",
   };

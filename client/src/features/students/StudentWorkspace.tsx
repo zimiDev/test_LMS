@@ -17,7 +17,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { discountValue, dueText, ObligationBadge, PaymentDialog } from "@/features/finance/components";
+import { discountValue, dueText, graceNote, ObligationBadge, PaymentDialog } from "@/features/finance/components";
 import { StudentMoney } from "@/features/finance/StudentMoney";
 import { useNames } from "@/features/shared/refs";
 import { AttendanceHistoryTable } from "@/features/attendance/AttendanceHistory";
@@ -110,8 +110,8 @@ function Header({ s, account, current, onAction }: { s: StudentRow; account?: St
         </Fact>
         {account ? <>
           <Fact label={tl("Jami qarz")}><span className={cn("num text-[17px]", account.debt > 0 && "text-destructive")}>{fmt.money(account.debt)}</span>{account.credit > 0 && <span className="block text-xs text-success">{tlx("Avans {0}", fmt.money(account.credit))}</span>}</Fact>
-          <Fact label={tl("Muddati o'tgan")}><span className={cn("num text-[17px]", account.overdue > 0 && "text-destructive")}>{fmt.money(account.overdue)}</span>{account.overdueDays > 0 && <span className="block text-xs text-destructive">{tlx("{0} kun kechikkan", account.overdueDays)}</span>}</Fact>
-          <Fact label={tl("Keyingi to'lov")}>{account.nextDueDate ? <><span className="num">{fmt.date(account.nextDueDate)}</span><span className="block text-xs font-normal text-muted-foreground">{fmt.money(account.nextDueAmount)} · {dueText(account.nextDueDate)}</span></> : "—"}</Fact>
+          <Fact label={tl("Muddati o'tgan")}><span className={cn("num text-[17px]", account.overdue > 0 && "text-destructive")}>{fmt.money(account.overdue)}</span>{account.overdueDays > 0 && <span className="block text-xs text-destructive">{tlx("{0} kun kechikkan", account.overdueDays)} <span className="font-normal text-muted-foreground">· {graceNote(account.overdueDueDate, account.graceDays)}</span></span>}</Fact>
+          <Fact label={tl("Keyingi to'lov")}>{account.nextDueDate ? <><span className="num">{fmt.date(account.nextDueDate)}</span><span className="block text-xs font-normal text-muted-foreground">{fmt.money(account.nextDueAmount)} · {dueText(account.nextDueDate, account.graceDays)}</span></> : "—"}</Fact>
         </> : can("attendance.read") ? <Fact label={tl("Davomat")}><RateBadge value={s.attendanceRate} /></Fact> : null}
       </dl>
     </section>
@@ -133,7 +133,7 @@ function CourseCards({ list, account, onPay }: { list: EnrollmentRow[]; account?
               {m && <><dt className="text-muted-foreground">{tl("Oylik to'lov")}</dt><dd className="num">{fmt.money(m.monthly)}</dd>
                 <dt className="text-muted-foreground">{tl("Qarz")}</dt><dd><Money value={m.debt} tone="debt" />{m.overdue > 0 && m.overdue !== m.debt && <span className="block text-xs text-destructive">{tlx("{0} muddati o'tgan", fmt.money(m.overdue))}</span>}</dd>
                 <dt className="text-muted-foreground">{tl("Holat")}</dt><dd>{m.next ? <ObligationBadge o={m.next} /> : <ObligationBadge o={{ status: "paid", dueDate: "", paidAmount: 0, balance: 0 }} />}</dd>
-                <dt className="text-muted-foreground">{tl("Keyingi muddat")}</dt><dd className="num">{m.next ? `${fmt.date(m.next.dueDate)} · ${dueText(m.next.dueDate, m.next.overdueDays)}` : "—"}</dd></>}
+                <dt className="text-muted-foreground">{tl("Keyingi muddat")}</dt><dd className="num">{m.next ? `${fmt.date(m.next.dueDate)} · ${dueText(m.next.dueDate, account?.graceDays ?? 0)}` : "—"}</dd></>}
             </dl>
             {m && m.debt > 0 && can("payments.write") && <Button size="sm" className="self-start" onClick={() => onPay(e.id)}><Wallet />{tl("To'lov qabul qilish")}</Button>}
           </article>

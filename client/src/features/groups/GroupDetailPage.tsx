@@ -5,7 +5,7 @@ import type { LessonRow, StudentRow } from "@/api/contracts";
 import { api } from "@/api/endpoints";
 import { useApi, useApiMutation } from "@/api/hooks";
 import { useAuth } from "@/app/auth";
-import { ConfirmDialog, DataTable, EmptyState, ErrorState, Field, FilterSelect, Kpi, KpiRow, MARK, Modal, Money, MoneyBadge, Page, PageHeader, PageLoading, Panel, RateBadge, SearchInput, StatusBadge, WEEKDAYS, fmt, shiftIso, todayIso, useDebounced, type Column } from "@/components/kit";
+import { ConfirmDialog, DataTable, EmptyState, ErrorState, Field, FilterSelect, Kpi, KpiRow, MARK, Modal, Money, MoneyBadge, Page, PageHeader, PageLoading, Panel, RateBadge, SearchInput, StatusBadge, WEEKDAYS, fmt, shiftIso, todayIso, useDebounced, useUrlState, type Column } from "@/components/kit";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -24,7 +24,8 @@ export default function GroupDetailPage({ params }: { params: { id: string } }) 
   const id = params.id;
   const group = useApi(["groups", id], () => api.groups.get(id));
   const [, navigate] = useLocation();
-  const [tab, setTab] = useState("roster");
+  const [{ tab }, setUrl] = useUrlState({ tab: "roster" });
+  const setTab = (v: string) => setUrl({ tab: v });
   const [transfer, setTransfer] = useState<RosterRow | null>(null);
   const [status, setStatus] = useState<{ id: string; status: "frozen" | "active" | "terminated"; label: string } | null>(null);
   const [adding, setAdding] = useState(false);

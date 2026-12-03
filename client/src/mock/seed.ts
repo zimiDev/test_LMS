@@ -41,7 +41,7 @@ export interface MockDb {
   monthEndRuns: string[];
 }
 
-export const MOCK_DB_VERSION = 7;
+export const MOCK_DB_VERSION = 8;
 export const DEMO_PASSWORD = "demo1234";
 
 function mulberry32(seed: number) {

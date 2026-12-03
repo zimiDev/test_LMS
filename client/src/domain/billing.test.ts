@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import type { Adjustment, BillingSettings, Enrollment, EnrollmentBilling, Payment } from "@/api/contracts";
-import { addMonthsClamped, computeAccount, obligationsFor, periodsFor, studentAccount } from "./billing";
+import { addMonthsClamped, computeAccount, dueState, obligationsFor, periodsFor, studentAccount, tashkentNowHm, tashkentTodayIso } from "./billing";
 
 const S: BillingSettings = { defaultMode: "enrollment", calendarDueDay: 5, graceDays: 3, firstCalendarMonth: "prorated", freezePolicy: "skip", dueSoonDays: 5, roundTo: 1000 };
 type E = Enrollment & { billing: EnrollmentBilling };
@@ -113,5 +113,54 @@ describe("allocation, debts and overdue", () => {
     const a = studentAccount([e, e2], [], [], S, "2026-10-01");
     expect(a.charged).toBe(550_000);
     expect(a.obligations.filter((o) => o.enrollmentId === "e2")[0]).toMatchObject({ dueDate: "2026-09-25", amount: 250_000 });
+  });
+});
+
+describe("overdue-date boundaries (one shared calculation, §2.4)", () => {
+  it("reported case: due 19 Nov, 3 grace days, on 3 Dec = 11 days overdue (14 calendar days − 3 grace)", () => {
+    expect(dueState("2026-11-19", 3, "2026-12-03")).toEqual({ kind: "overdue", days: 11, deadline: "2026-11-22" });
+    const e = enr({ startDate: "2026-11-19" });
+    const a = studentAccount([e], [], [], S, "2026-12-03");
+    expect(a).toMatchObject({ overdueDays: 11, overdueDueDate: "2026-11-19", graceDays: 3, overdue: 300_000, status: "overdue" });
+    expect(a.obligations[0]).toMatchObject({ dueDate: "2026-11-19", deadline: "2026-11-22", overdueDays: 11, status: "overdue" });
+  });
+  it("walks every boundary: before, due date, grace days, deadline, first overdue day", () => {
+    expect(dueState("2026-11-19", 3, "2026-11-17")).toEqual({ kind: "upcoming", days: 2 });
+    expect(dueState("2026-11-19", 3, "2026-11-18")).toEqual({ kind: "upcoming", days: 1 });
+    expect(dueState("2026-11-19", 3, "2026-11-19")).toEqual({ kind: "today" });
+    expect(dueState("2026-11-19", 3, "2026-11-20")).toEqual({ kind: "grace", daysLeft: 2, deadline: "2026-11-22" });
+    expect(dueState("2026-11-19", 3, "2026-11-22")).toEqual({ kind: "grace", daysLeft: 0, deadline: "2026-11-22" });
+    expect(dueState("2026-11-19", 3, "2026-11-23")).toEqual({ kind: "overdue", days: 1, deadline: "2026-11-22" });
+  });
+  it("with no grace days the day after the due date is overdue", () => {
+    expect(dueState("2026-11-19", 0, "2026-11-19")).toEqual({ kind: "today" });
+    expect(dueState("2026-11-19", 0, "2026-11-20")).toEqual({ kind: "overdue", days: 1, deadline: "2026-11-19" });
+  });
+  it("crosses month and year ends", () => {
+    expect(dueState("2026-12-30", 3, "2027-01-03")).toEqual({ kind: "overdue", days: 1, deadline: "2027-01-02" });
+    expect(dueState("2027-02-27", 3, "2027-03-02")).toEqual({ kind: "grace", daysLeft: 0, deadline: "2027-03-02" });
+  });
+  it("engine and dueState agree on the account (due date, grace, first overdue day)", () => {
+    const e = enr({ startDate: "2026-11-19" });
+    expect(studentAccount([e], [], [], S, "2026-11-19").obligations[0].status).toBe("pending");
+    expect(studentAccount([e], [], [], S, "2026-11-22").overdue).toBe(0);
+    expect(studentAccount([e], [], [], S, "2026-11-23")).toMatchObject({ overdue: 300_000, overdueDays: 1 });
+  });
+  it("a paid month is never overdue, even long after its deadline", () => {
+    const e = enr({ startDate: "2026-11-19" });
+    const a = studentAccount([e], [pay(300_000, "2026-11-25")], [], S, "2026-12-03");
+    expect(a.obligations[0]).toMatchObject({ status: "paid", overdueDays: 0 });
+    expect(a).toMatchObject({ overdue: 0, overdueDays: 0, overdueDueDate: null, debt: 0 });
+  });
+  it("partly paid month past its deadline is overdue for the rest only", () => {
+    const e = enr({ startDate: "2026-11-19" });
+    const a = studentAccount([e], [pay(100_000, "2026-11-20")], [], S, "2026-12-03");
+    expect(a).toMatchObject({ overdue: 200_000, overdueDays: 11 });
+    expect(a.obligations[0]).toMatchObject({ status: "overdue", paidAmount: 100_000 });
+  });
+  it("uses the Tashkent calendar date (UTC+5), not the device zone", () => {
+    expect(tashkentTodayIso(new Date("2026-12-02T18:59:59Z"))).toBe("2026-12-02");
+    expect(tashkentTodayIso(new Date("2026-12-02T19:00:00Z"))).toBe("2026-12-03");
+    expect(tashkentNowHm(new Date("2026-12-02T19:05:00Z"))).toBe("00:05");
   });
 });

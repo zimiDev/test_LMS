@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { Eye, EyeOff, Loader2 } from "lucide-react";
-import logo from "@assets/kingdom-logo.png";
+import logo from "@/assets/kingdom-logo.png";
 import { ApiError, USING_MOCK_API, resetMockData } from "@/api/client";
 import { useAuth } from "@/app/auth";
 import { Field } from "@/components/kit";

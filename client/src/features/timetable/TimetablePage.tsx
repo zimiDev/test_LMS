@@ -4,7 +4,7 @@
  * lesson panel. Editing needs `lessons.write`; others get the same view read-only.
  */
 import { useMemo, useState, useSyncExternalStore } from "react";
-import { AlertTriangle, CalendarDays, ChevronLeft, ChevronRight, Plus } from "lucide-react";
+import { AlertTriangle, CalendarDays, ChevronLeft, ChevronRight, Plus, SlidersHorizontal } from "lucide-react";
 import type { LessonRow } from "@/api/contracts";
 import { api } from "@/api/endpoints";
 import { useApi, useApiMutation } from "@/api/hooks";
@@ -23,7 +23,7 @@ import { useBranches, useCourses, useRooms } from "@/features/shared/refs";
 import { ConflictBox, LessonDialog, ScopeChoice } from "./LessonDialog";
 import type { EditScope } from "@/api/contracts";
 import { LessonPanel } from "./LessonPanel";
-import { COURSE_TONES, KIND_LABEL, clashIndex as buildClashIndex, freeWindows, isoOf, suggestions as findSuggestions, type Clash } from "./schedule";
+import { COURSE_TONES, KIND_LABEL, clashIndex as buildClashIndex, freeWindows, isoOf, isoWeekdayOf, openWeekdays, shownWeekDates, suggestions as findSuggestions, type Clash } from "./schedule";
 import { TimeGrid } from "./TimeGrid";
 
 import { tl, tlx, useLang } from "@/lib/i18n";
@@ -42,8 +42,8 @@ export default function TimetablePage() {
   const [state, setState] = useUrlState({ view: "", date: isoOf(new Date()), branch: "", teacher: "", group: "", room: "", lesson: "" });
   const view: View = (state.view || (isMobile ? "day" : "week")) as View;
   const monday = mondayOf(state.date);
-  const weekDates = Array.from({ length: 6 }, (_, i) => addDays(monday, i));
-  const range = view === "day" ? { from: state.date, to: state.date } : { from: monday, to: addDays(monday, 6) };
+  // Both views load the whole week: the day view then steps over the same days the week view shows.
+  const range = { from: monday, to: addDays(monday, 6) };
   // Conflicts need every lesson in the range, so filters are applied on the client.
   const query = { ...range, branchId: state.branch };
   const lessons = useApi(["lessons", query], () => api.lessons.list(query));
@@ -54,9 +54,12 @@ export default function TimetablePage() {
   const [cancelling, setCancelling] = useState<LessonRow | null>(null);
   const [pendingMove, setPendingMove] = useState<{ lesson: LessonRow; to: { date: string; start: string; end: string }; clashes: Clash[] } | null>(null);
 
-  const all = lessons.data ?? [];
-  const sundayUsed = all.some((l) => l.date === addDays(monday, 6));
-  const dates = view === "day" ? [state.date] : sundayUsed ? [...weekDates, addDays(monday, 6)] : weekDates;
+  const week = lessons.data ?? [];
+  const open = openWeekdays(branches, state.branch || session?.user.branchId);
+  const weekDates = shownWeekDates(monday, open, week.map((l) => l.date), addDays);
+  const all = useMemo(() => (view === "day" ? week.filter((l) => l.date === state.date) : week), [week, view, state.date]);
+  const dates = view === "day" ? [state.date] : weekDates;
+  const dayOff = view === "day" && !open.includes(isoWeekdayOf(state.date));
   const onlineRooms = useMemo(() => new Set(rooms.filter((r) => r.online).map((r) => r.id)), [rooms]);
   const index = useMemo(() => buildClashIndex(all, onlineRooms), [all, onlineRooms]);
   const visible = all.filter((l) => (!state.teacher || l.teacherId === state.teacher) && (!state.group || l.groupId === state.group) && (!state.room || l.roomId === state.room));
@@ -75,6 +78,9 @@ export default function TimetablePage() {
     return { teachers: uniq(all.map((l) => [l.teacherId, l.teacherName])), groups: uniq(all.map((l) => [l.groupId, l.groupName])), rooms: uniq(all.map((l) => [l.roomId, l.roomName])) };
   }, [all]);
   const activeFilters = [state.teacher, state.group, state.room].filter(Boolean).length;
+  /** Phones: every filter sits under one "Filtrlar" button; the count shows how many are on. */
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const mobileActive = activeFilters + (state.branch && !session?.user.branchId ? 1 : 0);
 
   const move = useApiMutation((v: { lesson: LessonRow; to: { date: string; start: string; end: string; roomId?: string }; force?: boolean; undo?: boolean; scope?: EditScope }) =>
     api.lessons.update(v.lesson.id, { ...v.to, ignoreConflicts: v.force, scope: v.scope }), {
@@ -96,7 +102,13 @@ export default function TimetablePage() {
     if (clashes.length || lesson.seriesId) setPendingMove({ lesson, to, clashes }); else move.mutate({ lesson, to });
   };
 
-  const shift = (dir: 1 | -1) => setState({ date: addDays(state.date, dir * (view === "day" ? 1 : 7)), lesson: "" });
+  /** Day view: the next shown day (open, or with lessons this week); week view: ±7 days. */
+  const shift = (dir: 1 | -1) => {
+    if (view !== "day") return setState({ date: addDays(state.date, dir * 7), lesson: "" });
+    let d = addDays(state.date, dir);
+    for (let i = 0; i < 7 && !open.includes(isoWeekdayOf(d)) && !(mondayOf(d) === monday && weekDates.includes(d)); i += 1) d = addDays(d, dir);
+    setState({ date: d, lesson: "" });
+  };
   const title = view === "day" ? uzDate.weekdayFirst(state.date) : `${uzDate.range(dates[0], dates[dates.length - 1])}, ${state.date.slice(0, 4)}`;
   const heading = role === "student" ? tl("Mening jadvalim") : role === "teacher" ? tl("Jadvalim") : tl("Dars jadvali");
 
@@ -129,18 +141,47 @@ export default function TimetablePage() {
         {editable && <Button onClick={() => setDialog({ lesson: null })} className="ml-auto sm:ml-0" aria-label={tl("Dars qo'shish")}><Plus /><span className="hidden sm:inline">{tl("Dars qo'shish")}</span></Button>}
       </header>
 
-      {role !== "student" && (
-        <div role="search" className="-mx-3 flex items-center gap-2 overflow-x-auto px-3 pb-1 md:mx-0 md:flex-wrap md:overflow-visible md:px-0 md:pb-0 [&>*]:shrink-0">
-          {!session!.user.branchId && <FilterSelect label={tl("Filial")} value={state.branch} onChange={(v) => setState({ branch: v, teacher: "", group: "", room: "" })} allLabel={tl("Barcha filiallar")} options={branches.map((b) => ({ value: b.id, label: b.name }))} />}
-          {role !== "teacher" && <FilterSelect label={tl("Ustoz")} value={state.teacher} onChange={(v) => setState({ teacher: v })} allLabel={tl("Barcha ustozlar")} options={options.teachers} />}
-          <FilterSelect label={tl("Guruh")} value={state.group} onChange={(v) => setState({ group: v })} allLabel={tl("Barcha guruhlar")} options={options.groups} />
-          <FilterSelect label={tl("Xona")} value={state.room} onChange={(v) => setState({ room: v })} allLabel={tl("Barcha xonalar")} options={options.rooms} />
+      {role !== "student" && isMobile && (
+        <div role="search" className="flex items-center gap-2">
+          <Button variant="outline" onClick={() => setFiltersOpen(true)} aria-label={mobileActive ? tl("Filtrlar: {0} ta yoqilgan", mobileActive) : tl("Filtrlar")}>
+            <SlidersHorizontal />{tl("Filtrlar")}
+            {mobileActive > 0 && <span className="ml-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[11px] font-semibold text-primary-foreground" aria-hidden>{mobileActive}</span>}
+          </Button>
+          {mobileActive > 0 && <Button variant="ghost" size="sm" onClick={() => setState({ branch: session?.user.branchId ? state.branch : "", teacher: "", group: "", room: "" })}>{tl("Tozalash")}</Button>}
+          <Sheet open={filtersOpen} onOpenChange={setFiltersOpen}>
+            <SheetContent side="bottom" className="max-h-[88vh] overflow-y-auto p-5">
+              <SheetTitle>{tl("Filtrlar")}</SheetTitle><SheetDescription className="sr-only">{tl("Jadvalni filial, ustoz, guruh yoki xona bo'yicha saralash")}</SheetDescription>
+              <div className="mt-4 flex flex-col gap-3">
+          {!session!.user.branchId && <FilterSelect label={tl("Filial")} className={"w-full"} value={state.branch} onChange={(v) => setState({ branch: v, teacher: "", group: "", room: "" })} allLabel={tl("Barcha filiallar")} options={branches.map((b) => ({ value: b.id, label: b.name }))} />}
+          {role !== "teacher" && <FilterSelect label={tl("Ustoz")} className={"w-full"} value={state.teacher} onChange={(v) => setState({ teacher: v })} allLabel={tl("Barcha ustozlar")} options={options.teachers} />}
+          <FilterSelect label={tl("Guruh")} className={"w-full"} value={state.group} onChange={(v) => setState({ group: v })} allLabel={tl("Barcha guruhlar")} options={options.groups} />
+          <FilterSelect label={tl("Xona")} className={"w-full"} value={state.room} onChange={(v) => setState({ room: v })} allLabel={tl("Barcha xonalar")} options={options.rooms} />
+              </div>
+              <div className="mt-5 flex gap-2">
+                <Button variant="outline" className="flex-1" disabled={!mobileActive} onClick={() => setState({ branch: session?.user.branchId ? state.branch : "", teacher: "", group: "", room: "" })}>{tl("Tozalash")}</Button>
+                <Button className="flex-1" onClick={() => setFiltersOpen(false)}>{tl("Ko'rsatish")}</Button>
+              </div>
+            </SheetContent>
+          </Sheet>
+        </div>
+      )}
+      {role !== "student" && !isMobile && (
+        <div role="search" className="flex flex-wrap items-center gap-2">
+          {!session!.user.branchId && <FilterSelect label={tl("Filial")} className={undefined} value={state.branch} onChange={(v) => setState({ branch: v, teacher: "", group: "", room: "" })} allLabel={tl("Barcha filiallar")} options={branches.map((b) => ({ value: b.id, label: b.name }))} />}
+          {role !== "teacher" && <FilterSelect label={tl("Ustoz")} className={undefined} value={state.teacher} onChange={(v) => setState({ teacher: v })} allLabel={tl("Barcha ustozlar")} options={options.teachers} />}
+          <FilterSelect label={tl("Guruh")} className={undefined} value={state.group} onChange={(v) => setState({ group: v })} allLabel={tl("Barcha guruhlar")} options={options.groups} />
+          <FilterSelect label={tl("Xona")} className={undefined} value={state.room} onChange={(v) => setState({ room: v })} allLabel={tl("Barcha xonalar")} options={options.rooms} />
           {activeFilters > 0 && <Button variant="ghost" size="sm" onClick={() => setState({ teacher: "", group: "", room: "" })}>{tlx("Filtrlarni tozalash ({0})", activeFilters)}</Button>}
           {editable && <span className="ml-auto hidden text-xs text-muted-foreground lg:inline">{tl("Darsni sudrab ko'chiring · bo'sh joyga sichqonchani olib boring — dars qo'shish")}</span>}
         </div>
       )}
 
-      {conflictPairs.length > 0 && (
+      {dayOff && (
+        <p role="status" className="rounded-md border bg-muted/50 px-3 py-2 text-[13px] text-muted-foreground">
+          {all.length ? tl("Dam olish kuni: filial bu kuni ishlamaydi. Bu darslar oldin qo'yilgan — ko'chiring yoki bekor qiling.") : tl("Dam olish kuni: filial bu kuni ishlamaydi.")}
+        </p>
+      )}
+            {conflictPairs.length > 0 && (
         <div role="alert" className="flex flex-wrap items-center gap-2 rounded-md border border-destructive/30 bg-danger-soft px-3 py-2 text-[13px] text-destructive">
           <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden />
           <b>{tlx("{0} ta to'qnashuv:", conflictPairs.length)}</b>
@@ -152,9 +193,9 @@ export default function TimetablePage() {
       <div className="flex items-start gap-4">
         <div className="min-w-0 flex-1">
           {lessons.error ? <ErrorState error={lessons.error} onRetry={() => lessons.refetch()} /> : lessons.isLoading ? <div className="flex flex-col gap-2 rounded-lg border bg-card p-4"><Skeleton className="h-6" /><Skeleton className="h-64" /></div> : isMobile ? (
-            <Agenda dates={dates} lessons={visible} clashIndex={index} toneOf={toneOf} onSelect={(l) => setState({ lesson: l.id })} onAdd={editable ? (date) => setDialog({ lesson: null, at: { date, start: "" } }) : undefined} />
+            <Agenda closedDates={dates.filter((d) => !open.includes(isoWeekdayOf(d)))} dates={dates} lessons={visible} clashIndex={index} toneOf={toneOf} onSelect={(l) => setState({ lesson: l.id })} onAdd={editable ? (date) => setDialog({ lesson: null, at: { date, start: "" } }) : undefined} />
           ) : (
-            <TimeGrid dates={dates} lessons={visible} all={all} clashIndex={index} toneOf={toneOf} selectedId={state.lesson || null} onCreateAt={editable ? (date, start) => setDialog({ lesson: null, at: { date, start } }) : undefined}
+            <TimeGrid closedDates={dates.filter((d) => !open.includes(isoWeekdayOf(d)))} dates={dates} lessons={visible} all={all} clashIndex={index} toneOf={toneOf} selectedId={state.lesson || null} onCreateAt={editable ? (date, start) => setDialog({ lesson: null, at: { date, start } }) : undefined}
               onSelect={(l) => setState({ lesson: l.id })} onOpenDay={(d) => setState({ date: d, view: "day" })} onMove={editable ? onMove : undefined} onlineRooms={onlineRooms} compact={view === "week"} />
           )}
           <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground" aria-label={tl("Belgilar")}>
@@ -216,7 +257,7 @@ function MoveDialog({ move, pending, error, onClose, onConfirm }: { move: { less
 }
 
 /** Phone view: lessons as a day-by-day list. Tapping a lesson opens its details (with "Vaqtni o'zgartirish"). */
-function Agenda({ dates, lessons, clashIndex, toneOf, onSelect, onAdd }: { dates: string[]; lessons: LessonRow[]; clashIndex: Map<string, Clash[]>; toneOf: (l: LessonRow) => { block: string; dot: string }; onSelect: (l: LessonRow) => void; onAdd?: (date: string) => void }) {
+function Agenda({ dates, lessons, clashIndex, toneOf, onSelect, onAdd, closedDates = [] }: { closedDates?: string[]; dates: string[]; lessons: LessonRow[]; clashIndex: Map<string, Clash[]>; toneOf: (l: LessonRow) => { block: string; dot: string }; onSelect: (l: LessonRow) => void; onAdd?: (date: string) => void }) {
   const today = isoOf(new Date());
   return (
     <div className="flex flex-col gap-4">
@@ -225,8 +266,8 @@ function Agenda({ dates, lessons, clashIndex, toneOf, onSelect, onAdd }: { dates
         return (
           <section key={d} aria-labelledby={`ag-${d}`} className="flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
-              <h2 id={`ag-${d}`} className={cn("text-[15px] font-bold", d === today && "text-primary")}>{uzDate.weekdayFirst(d)}{d === today && tl(" · bugun")}</h2>
-              {onAdd && <Button size="sm" variant="ghost" onClick={() => onAdd(d)} aria-label={tl("{0}: dars qo'shish", uzDate.weekdayFirst(d))}><Plus />{tl("Qo'shish")}</Button>}
+              <h2 id={`ag-${d}`} className={cn("text-[15px] font-bold", d === today && "text-primary")}>{uzDate.weekdayFirst(d)}{d === today && tl(" · bugun")}{closedDates.includes(d) && <span className="font-semibold text-warning">{tl(" · dam olish kuni")}</span>}</h2>
+              {onAdd && !closedDates.includes(d) && <Button size="sm" variant="ghost" onClick={() => onAdd(d)} aria-label={tl("{0}: dars qo'shish", uzDate.weekdayFirst(d))}><Plus />{tl("Qo'shish")}</Button>}
             </div>
             {list.length ? list.map((l) => {
               const cancelled = l.status === "cancelled"; const clash = clashIndex.get(l.id);

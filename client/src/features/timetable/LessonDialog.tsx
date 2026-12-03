@@ -16,7 +16,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { uzDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { useGroups, useRooms, useTeachers } from "@/features/shared/refs";
+import { useBranches, useGroups, useRooms, useTeachers } from "@/features/shared/refs";
+import { openWeekdays } from "./schedule";
 
 import { tl, tlx, tmap } from "@/lib/i18n";
 const KIND = tmap({ teacher: "Ustoz band", room: "Xona band", group: "Guruhning boshqa darsi bor" }, ["teacher","room","group"]);
@@ -59,12 +60,14 @@ export function ConflictBox({ plan, loading, onRoom, onTeacher }: { plan: PlanCh
   );
 }
 
-export function DayPicker({ value, onChange, label = tl("Hafta kunlari") }: { value: number[]; onChange: (days: number[]) => void; label?: string }) {
+/** Weekday chips. `allowed` = the branch working days (openWeekdays); a closed day is disabled unless already chosen, so it can be removed. */
+export function DayPicker({ value, onChange, label = tl("Hafta kunlari"), allowed }: { value: number[]; onChange: (days: number[]) => void; label?: string; allowed?: number[] }) {
   return (
     <div className="flex flex-wrap gap-1.5" role="group" aria-label={label}>
-      {WEEKDAYS.map((w, i) => { const on = value.includes(i + 1); return (
-        <button key={w} type="button" aria-pressed={on} aria-label={uzDate.weekdayName(i + 1)} onClick={() => onChange(on ? value.filter((x) => x !== i + 1) : [...value, i + 1].sort())}
-          className={cn("h-10 w-11 rounded-md border border-input text-[13px] font-semibold pointer-coarse:h-11", on && "border-primary bg-primary text-primary-foreground")}>{w}</button>
+      {WEEKDAYS.map((w, i) => { const on = value.includes(i + 1); const closed = !!allowed && !allowed.includes(i + 1); return (
+        <button key={w} type="button" aria-pressed={on} disabled={closed && !on} title={closed ? tl("Filial bu kuni ishlamaydi") : undefined}
+          aria-label={closed ? tl("{0} — filial ishlamaydi", uzDate.weekdayName(i + 1)) : uzDate.weekdayName(i + 1)} onClick={() => onChange(on ? value.filter((x) => x !== i + 1) : [...value, i + 1].sort())}
+          className={cn("h-10 w-11 rounded-md border border-input text-[13px] font-semibold pointer-coarse:h-11 disabled:cursor-not-allowed disabled:opacity-40 disabled:line-through", on && "border-primary bg-primary text-primary-foreground", closed && on && "border-destructive bg-destructive")}>{w}</button>
       ); })}
     </div>
   );
@@ -120,6 +123,7 @@ export function LessonDialog({ open, onClose, lesson, defaults }: { open: boolea
     return { ...x, ...p };
   });
   const group = groups.find((g) => g.id === d.groupId);
+  const { data: branches = [] } = useBranches();
   const weekly = !lesson && mode === "weekly";
   const series = !!lesson?.seriesId;
   const probe = useDebounced({ d, weekly, scope }, 250);
@@ -155,7 +159,7 @@ export function LessonDialog({ open, onClose, lesson, defaults }: { open: boolea
         {lesson?.status === "cancelled" && <p className="rounded-md bg-danger-soft px-3 py-2 text-[13px] text-destructive">{tlx("Bekor qilingan: {0}", lesson.cancelReason)}</p>}
         {series && lesson?.status !== "cancelled" && <ScopeChoice value={scope} onChange={setScope} />}
         {!lesson && <Field label={tl("Guruh")} required><FilterSelect label={tl("Guruh")} className="w-full" value={d.groupId} onChange={(v) => set({ groupId: v })} options={groups.filter((g) => g.status === "active").map((x) => ({ value: x.id, label: x.name === x.courseName ? x.name : `${x.name} · ${x.courseName}` }))} /></Field>}
-        {weekly && <Field label={tl("Hafta kuni")} required group><DayPicker value={d.days} onChange={(days) => set({ days })} label={tl("Hafta kuni")} /></Field>}
+        {weekly && <Field label={tl("Hafta kuni")} required group><DayPicker value={d.days} onChange={(days) => set({ days })} label={tl("Hafta kuni")} allowed={openWeekdays(branches, group?.branchId)} /></Field>}
         <div className={cn("grid gap-3", weekly ? "grid-cols-2" : "grid-cols-2 sm:grid-cols-3")}>
           {!weekly && <Field label={lesson && scope === "following" ? tl("Sana (keyingi haftalar shunga suriladi)") : tl("Sana")} required className="col-span-2 sm:col-span-1"><Input type="date" value={d.date} onChange={(e) => set({ date: e.target.value })} /></Field>}
           <Field label={tl("Boshlanish")} required><Input type="time" value={d.start} step={300} onChange={(e) => set({ start: e.target.value })} /></Field>

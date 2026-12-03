@@ -180,6 +180,25 @@ export type EditScope = "one" | "following";
 export interface PlanCheck { conflicts: Conflict[]; lessons: number; freeRooms: { id: ID; name: string; capacity: number }[]; freeTeachers: { id: ID; name: string }[] }
 export interface LessonRow extends Lesson { groupName: string; courseName: string; teacherName: string; roomName: string; studentCount: number }
 
+/** Attendance journal (GET /attendance/journal): one row per lesson, for staff who read attendance. */
+export type JournalStatus = "taken" | "missing" | "not_started";
+export interface AttendanceJournalRow {
+  lessonId: ID; date: string; start: string; end: string;
+  groupId: ID; groupName: string; courseName: string; branchId: ID; branchName: string; teacherName: string; roomName: string;
+  /** Marked students once saved, otherwise the active roster size. */
+  students: number;
+  /** "taken" = Kiritilgan · "missing" = Kiritilmagan (lesson started, nothing saved) · "not_started" = Hali boshlanmagan. */
+  status: JournalStatus;
+  /** Only when attendance was saved. */
+  absent: number | null;
+  late: number | null;
+}
+export interface AttendanceJournal {
+  from: string; to: string;
+  rows: AttendanceJournalRow[];
+  totals: { lessons: number; taken: number; missing: number; notStarted: number; absent: number };
+}
+
 export type AttendanceMark = "present" | "late" | "absent" | "excused";
 export interface AttendanceRecord { studentId: ID; mark: AttendanceMark; grade: number | null; note: string }
 /** A roster line: mark is null until attendance is saved (opening a roster never creates records). */
@@ -311,11 +330,18 @@ export interface BalanceSummary {
   credit: Money;
   /** Part of debt past its deadline. */
   overdue: Money;
+  /** Days past the deadline (dueDate + graceDays) of the oldest overdue month. */
   overdueDays: number;
+  /** Due date of the oldest overdue month; overdueDays count from its deadline (this + graceDays). */
+  overdueDueDate: string | null;
+  /** Grace days in force (billing settings), so screens can explain the count. */
+  graceDays: number;
   /** Deadline of the oldest unpaid overdue obligation. */
   debtStartDate: string | null;
   oldestUnpaidMonth: string | null;
+  /** Next open month that is not overdue: due date, its deadline (due + grace) and its balance. */
   nextDueDate: string | null;
+  nextDeadline: string | null;
   nextDueAmount: Money;
   status: AccountStatus;
 }
@@ -403,7 +429,7 @@ export interface AdminDashboard {
   activeStudents: number;
   activeGroups: number;
   attendanceRate7d: number | null;
-  freeRoomsNow: { id: ID; name: string; freeUntil: string }[];
+  freeRoomsNow: { id: ID; name: string; /** "HH:MM" of the next lesson in the room today; null = free until the end of the day. */ freeUntil: string | null }[];
   conflicts: { a: LessonRow; b: LessonRow; kinds: ConflictKind[] }[];
   missingAttendance: LessonRow[];
   newApplications: number;

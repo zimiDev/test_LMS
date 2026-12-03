@@ -17,7 +17,7 @@ import type { MonthlyReport, ReportSheet, SheetRow } from "@/api/contracts";
 import { api } from "@/api/endpoints";
 import { useApi, useApiMutation } from "@/api/hooks";
 import { useAuth } from "@/app/auth";
-import { ConfirmDialog, DataTable, EmptyState, ErrorState, FilterSelect, MoneyBadge, Skeleton, Spinner, fmt, todayIso, type Column } from "@/components/kit";
+import { ConfirmDialog, DataTable, EmptyState, ErrorState, FilterSelect, MoneyBadge, Skeleton, Spinner, fmt, reportStatusLabel, reportStatusMeaning, todayIso, type Column } from "@/components/kit";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/hooks/use-toast";
 import { SheetPreview } from "@/features/accounting/ReportPage";
@@ -112,14 +112,18 @@ function Summary({ month, branch, detail, onChange }: Props) {
     <div className="flex flex-col gap-6">
       <Filters month={month} branch={branch} detail={detail} onChange={onChange} onExport={xls.run} exporting={xls.busy} scope={scope} />
 
-      <header className="flex flex-col gap-1">
-        <h2 className="text-[28px] font-semibold leading-tight tracking-tight">{fmt.month(month)}</h2>
-        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[15px] text-muted-foreground">
-          <span className="font-medium text-foreground">{scopeName}</span>
-          {r && <MoneyBadge kind="report" value={r.status} />}
-          {r && r.version > 0 && <span>{tl("Versiya {0}", r.version)}</span>}
-          {r?.approvedAt && <span>{tl("Tasdiqladi {0}, {1}", r.approvedByName, fmt.dateTime(r.approvedAt))}</span>}
-        </p>
+      <header className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <h2 className="text-[28px] font-semibold leading-tight tracking-tight">{fmt.month(month)} <span className="text-muted-foreground">· {scopeName}</span></h2>
+          {r ? <span aria-label={tl("Hujjat holati: {0}", reportStatusLabel(r.status))} className="inline-flex items-center gap-1.5 text-[15px]"><span className="text-muted-foreground">{tl("Holati:")}</span><MoneyBadge kind="report" value={r.status} /></span> : <Skeleton className="h-6 w-28" />}
+        </div>
+        {r && (
+          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted-foreground">
+            <span className={cn(r.status === "approved" ? "text-success" : r.status === "draft" || r.status === "live" ? "text-warning" : undefined)}>{reportStatusMeaning(r.status)}</span>
+            {r.version > 0 && <span>{tl("Versiya {0}", r.version)}</span>}
+            {r.approvedAt && <span>{tl("Tasdiqladi {0}, {1}", r.approvedByName, fmt.dateTime(r.approvedAt))}</span>}
+          </p>
+        )}
         {!finished && <p className="text-[13px] text-warning">{tl("Oy hali tugamagan — bu oraliq ko'rinish.")}</p>}
       </header>
 
@@ -132,7 +136,7 @@ function Summary({ month, branch, detail, onChange }: Props) {
                 className="group flex min-h-[112px] flex-col justify-between gap-3 rounded-xl border bg-card p-4 outline-none transition-colors hover:border-primary/40 hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring sm:p-5">
                 <span className="flex items-center justify-between text-[13px] font-medium text-muted-foreground">{detailLabel(d)}<ChevronRight className="h-4 w-4 opacity-40 transition-opacity group-hover:opacity-100" aria-hidden /></span>
                 {value === undefined ? <Skeleton className="h-8 w-3/4" />
-                  : value === null ? <span className="text-[15px] font-semibold text-muted-foreground">{tl("Manba yo'q")}</span>
+                  : value === null ? <span className="flex flex-col gap-0.5"><span className="text-[15px] font-semibold text-muted-foreground">{tl("Manba yo'q")}</span><span className="text-[12px] text-muted-foreground">{tl("Xarajat ma'lumoti ulanmagan — bu 0 emas")}</span></span>
                   : <span className="flex flex-col gap-1 sm:flex-row sm:items-baseline"><span className={cn("num whitespace-nowrap text-[20px] font-semibold leading-none tracking-tight sm:text-[26px]", d === "debts" && value > 0 && "text-destructive")}>{fmt.amount(value)}</span><span className="text-[12px] font-medium text-muted-foreground sm:ml-1 sm:text-[13px]">{tl("so'm")}</span></span>}
               </Link>
             );
@@ -152,10 +156,20 @@ function Summary({ month, branch, detail, onChange }: Props) {
         </section>
       )}
 
+      {r && (
+        <section aria-label={tl("Moslik tekshiruvi")} className={cn("flex items-start gap-3 rounded-xl border p-4 text-[13px]", r.checksOk ? "bg-card" : "border-destructive/40 bg-danger-soft")}>
+          {r.checksOk ? <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-success" aria-hidden /> : <XCircle className="mt-0.5 h-5 w-5 shrink-0 text-destructive" aria-hidden />}
+          <span className="flex flex-col gap-0.5">
+            <b className="text-[14px]">{r.checksOk ? tl("Moslik tekshiruvi: {0} ta tekshiruv mos", r.checks.length) : tl("Moslik tekshiruvi: {0} ta farq topildi", r.checks.filter((c) => !c.ok).length)}</b>
+            <span className="text-muted-foreground">{r.status === "approved" || r.status === "archived" ? tl("Hujjat tasdiqlangan.") : tl("Bu faqat raqamlar mosligi. Hujjat tasdiqlanmagan — holati: {0}.", reportStatusLabel(r.status))}</span>
+          </span>
+        </section>
+      )}
+
       {r ? (
         <div className="flex flex-col divide-y rounded-xl border bg-card">
           <Fold title={tl("Oy hisob-kitobi")} hint={tl("Boshlang'ich qoldiqdan yakuniy qoldiqqacha")} wideHint><RollForward r={r} /></Fold>
-          <Fold title={r.checksOk ? tl("Tekshiruvlar: hammasi mos ({0})", r.checks.length) : tl("Tekshiruvlar: farq topildi")}
+          <Fold title={tl("Moslik tekshiruvi tafsilotlari")} hint={tl("{0} ta", r.checks.length)}
             icon={r.checksOk ? <CheckCircle2 className="h-4 w-4 text-success" aria-hidden /> : <XCircle className="h-4 w-4 text-destructive" aria-hidden />}>
             <ul className="divide-y text-[13px]">
               {r.checks.map((c) => (

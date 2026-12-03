@@ -1,7 +1,8 @@
 /**
- * Administrator — the daily workspace. Top: the four things done all day (big buttons).
- * Then a one-line status strip, today's lessons, and the payment work split into
- * overdue / due today / upcoming, each with a direct "To'lov" button. No company-wide money analytics.
+ * Administrator — the daily workspace. Top: the two things done all day (big buttons: new student,
+ * take a payment) and compact links to the timetable and debtors. Then a one-line status strip — the
+ * only place each count appears — today's lessons, and the payment work split into overdue / due today /
+ * upcoming, each with a direct "To'lov" button. No company-wide money analytics.
  */
 import { useState } from "react";
 import { Link, useLocation } from "wouter";
@@ -13,19 +14,18 @@ import { useAuth, useSession } from "@/app/auth";
 import { DataTable, EmptyState, ErrorState, Money, Page, Panel, Segmented, Skeleton, StatusBadge, fmt, todayIso, type Column } from "@/components/kit";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { PaymentDialog, dueText } from "@/features/finance/components";
+import { PaymentDialog, accountDueText } from "@/features/finance/components";
 import { useNames } from "@/features/shared/refs";
 import { cn } from "@/lib/utils";
 
 import { tl, tlx } from "@/lib/i18n";
 type PayTab = "overdue" | "today" | "upcoming";
 
-function QuickAction({ href, icon: Icon, label, hint, primary, count, onClick }: { href?: string; icon: typeof Wallet; label: string; hint: string; primary?: boolean; count?: number; onClick?: () => void }) {
-  const cls = cn("relative flex min-h-[64px] items-center gap-2.5 rounded-lg border px-3 py-3 text-left transition-colors sm:gap-3 sm:px-4", primary ? "border-primary bg-primary text-primary-foreground hover:bg-primary/90" : "bg-card hover:border-primary/50 hover:bg-accent/40");
+function QuickAction({ href, icon: Icon, label, hint, onClick }: { href?: string; icon: typeof Wallet; label: string; hint: string; onClick?: () => void }) {
+  const cls = "flex min-h-[64px] items-center gap-2.5 rounded-lg border border-primary bg-primary px-3 py-3 text-left text-primary-foreground transition-colors hover:bg-primary/90 sm:gap-3 sm:px-4";
   const body = (<>
-    <Icon className={cn("h-6 w-6 shrink-0", !primary && "text-primary")} aria-hidden />
-    <span className="min-w-0 flex-1"><b className="block break-words text-[15px] leading-5">{label}</b><span className={cn("line-clamp-2 block text-xs", primary ? "text-primary-foreground/80" : "text-muted-foreground")}>{hint}</span></span>
-    {!!count && <span className="num absolute -right-1.5 -top-1.5 rounded-full bg-destructive px-2 py-0.5 text-xs font-bold text-destructive-foreground shadow-sm">{count}</span>}
+    <Icon className="h-6 w-6 shrink-0" aria-hidden />
+    <span className="min-w-0 flex-1"><b className="block break-words text-[15px] leading-5">{label}</b><span className="line-clamp-2 block text-xs text-primary-foreground/80">{hint}</span></span>
   </>);
   return onClick ? <button type="button" onClick={onClick} className={cls}>{body}</button> : <Link href={href!} className={cls}>{body}</Link>;
 }
@@ -47,7 +47,7 @@ function PayList({ rows, onPay, empty }: { rows: DebtRow[]; onPay: (id: string) 
         <li key={r.studentId} className="flex items-center gap-3 px-4 py-2.5">
           <span className="min-w-0 flex-1">
             <Link href={`/students/${r.studentId}?tab=money`} className="block truncate font-bold hover:text-primary hover:underline">{r.studentName}</Link>
-            <span className="block truncate text-xs text-muted-foreground">{r.courses || r.groups} · <span className={r.overdueDays ? "font-semibold text-destructive" : ""}>{dueText(r.oldestDueDate, r.overdueDays)}</span>{r.partial && tl(" · qisman")}</span>
+            <span className="block truncate text-xs text-muted-foreground">{r.courses || r.groups} · <span className={r.overdueDays ? "font-semibold text-destructive" : ""}>{accountDueText(r, r.oldestDueDate)}</span>{r.partial && tl(" · qisman")}</span>
           </span>
           <Money value={r.overdue || r.debt || r.nextDueAmount} tone={r.overdue ? "debt" : undefined} className="text-[13px]" />
           <Button size="sm" onClick={() => onPay(r.studentId)}>{tl("To'lov")}</Button>
@@ -82,11 +82,16 @@ export default function AdminDashboard() {
         <div><p className="text-[13px] font-semibold text-muted-foreground">{tl("{0} filiali", names.branch(user.branchId))}</p><h1 className="text-[22px] leading-8 md:text-[26px]">{tlx("Bugun, {0}", fmt.dayLong(todayIso()))}</h1></div>
       </header>
 
-      <nav aria-label={tl("Tezkor amallar")} className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-        {can("students.write") && <QuickAction primary href="/students?new=1" icon={UserPlus} label={tl("Yangi o'quvchi")} hint={tl("Ro'yxatga olish va kursga yozish")} />}
-        {can("payments.write") && <QuickAction primary onClick={() => setPaying(null)} icon={Wallet} label={tl("To'lov qabul qilish")} hint={tl("O'quvchini toping — 3 qadam")} />}
-        <QuickAction href="/timetable" icon={CalendarDays} label={tl("Dars jadvali")} hint={data ? tl("Bugun {0} ta dars", data.todayLessons.length) : "…"} />
-        {can("finance.read") && <QuickAction href="/debts" icon={TrendingDown} label={tl("Qarzdorlar")} hint={fin ? tl("{0} kechikkan", fmt.money(fin.overdueDebt)) : "…"} count={fin?.overdueDebtors} />}
+      <nav aria-label={tl("Tezkor amallar")} className="flex flex-col gap-2 lg:flex-row lg:items-center">
+        <div className="grid flex-1 grid-cols-2 gap-2 lg:max-w-[560px]">
+          {can("students.write") && <QuickAction href="/students?new=1" icon={UserPlus} label={tl("Yangi o'quvchi")} hint={tl("Ro'yxatga olish va kursga yozish")} />}
+          {can("payments.write") && <QuickAction onClick={() => setPaying(null)} icon={Wallet} label={tl("To'lov qabul qilish")} hint={tl("O'quvchini toping — 3 qadam")} />}
+        </div>
+        <div className="flex flex-wrap gap-2 lg:ml-auto">
+          <Button asChild variant="outline" size="sm"><Link href="/timetable"><CalendarDays />{tl("Dars jadvali")}</Link></Button>
+          {can("finance.read") && <Button asChild variant="outline" size="sm"><Link href="/debts"><TrendingDown />{tl("Qarzdorlar")}</Link></Button>}
+          <Button asChild variant="outline" size="sm"><Link href="/rooms"><DoorOpen />{tl("Xonalar")}</Link></Button>
+        </div>
       </nav>
 
       {error ? <ErrorState error={error} onRetry={() => refetch()} /> : (
@@ -105,7 +110,7 @@ export default function AdminDashboard() {
                 <DataTable caption={tl("Bugungi darslar")} columns={lessonColumns} rows={data?.todayLessons} loading={isLoading} rowKey={(l) => l.id} onRowClick={(l) => navigate(`/timetable?view=day&date=${l.date}&lesson=${l.id}`)} empty={<EmptyState title={tl("Bugun dars yo'q")} />} />
               </Panel>
               {fin && (
-                <Panel title={tl("To'lovlar")} actions={<Segmented<PayTab> label={tl("To'lov ro'yxati")} value={tab} onChange={setTab} options={[{ value: "overdue", label: tl("Kechikkan ({0})", fin.overdueDebtors) }, { value: "today", label: tl("Bugun ({0})", fin.dueTodayCount) }, { value: "upcoming", label: tl("Yaqin kunlarda ({0})", fin.dueSoon) }]} />}>
+                <Panel title={tl("To'lovlar")} actions={<Segmented<PayTab> label={tl("To'lov ro'yxati")} value={tab} onChange={setTab} options={[{ value: "overdue", label: tl("Kechikkan") }, { value: "today", label: tl("Bugun") }, { value: "upcoming", label: tl("Yaqin kunlarda") }]} />}>
                   {tab === "overdue" && <PayList rows={fin.overdue} onPay={setPaying} empty={tl("Kechikkan to'lov yo'q")} />}
                   {tab === "today" && <PayList rows={fin.dueToday} onPay={setPaying} empty={tl("Bugun to'lashi kerak bo'lgan o'quvchi yo'q")} />}
                   {tab === "upcoming" && <PayList rows={fin.upcoming} onPay={setPaying} empty={tl("Yaqin kunlarda to'lov muddati yo'q")} />}
@@ -135,7 +140,7 @@ export default function AdminDashboard() {
               </Panel>
               <Panel title={tl("Hozir bo'sh xonalar")} actions={<Button asChild size="sm" variant="ghost"><Link href="/rooms">{tl("Xonalar jadvali")}</Link></Button>}>
                 {isLoading ? <div className="p-4"><Skeleton /></div> : data!.freeRoomsNow.length ? (
-                  <ul className="divide-y text-[13px]">{data!.freeRoomsNow.map((r) => <li key={r.id}><Link href={`/rooms?id=${r.id}`} className="flex items-center gap-2.5 px-4 py-2 hover:bg-muted"><DoorOpen className="h-4 w-4 text-muted-foreground" aria-hidden /><b>{r.name}</b><span className="ml-auto text-muted-foreground">{r.freeUntil === "kun oxirigacha" ? tl("kun oxirigacha bo'sh") : tl("{0} gacha bo'sh", r.freeUntil)}</span></Link></li>)}</ul>
+                  <ul className="divide-y text-[13px]">{data!.freeRoomsNow.map((r) => <li key={r.id}><Link href={`/rooms?id=${r.id}`} className="flex items-center gap-2.5 px-4 py-2 hover:bg-muted"><DoorOpen className="h-4 w-4 text-muted-foreground" aria-hidden /><b>{r.name}</b><span className="ml-auto text-muted-foreground">{r.freeUntil === null ? tl("kun oxirigacha bo'sh") : tl("{0} gacha bo'sh", r.freeUntil)}</span></Link></li>)}</ul>
                 ) : <EmptyState title={tl("Hozir bo'sh xona yo'q")} />}
               </Panel>
             </aside>

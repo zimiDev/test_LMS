@@ -30,6 +30,8 @@ The LMS frontend is complete and runs against an in-browser mock (`client/src/mo
 | Paging | `?page=1&pageSize=25` → `{ items, total, page, pageSize }` (students, payments, debts, audit) |
 | Filters | empty or `all` query values mean "no filter" (the client omits them) |
 | Redaction | for callers without `finance.read` (except a student's own data) remove keys `monthlyFee`, `priceHistory`, `billing`, `account`, `finance` from every response |
+| Default names | names the system itself created — the default payment methods (`Naqd pul`, `Plastik karta (Uzcard/Humo)`, `Bank o'tkazmasi`) and rooms named `NNN-xona` — are returned in the caller's language (`Наличные`, `Кабинет 101`) in `name`, `roomName`, `methodName`, `method`. A write that sends such a translated default back stores the Uzbek default. Names users typed are returned as stored. (v2.7) |
+| Dates of "today" | due/overdue maths use the Asia/Tashkent date, not the server or device clock |
 
 ## Session and search
 | Method | Path | Body / query | Returns |
@@ -128,11 +130,12 @@ Persistence requirements: reports are immutable snapshots once approved (store t
 | PATCH | `/lessons/{id}` | `{ date?, start?, end?, roomId?, teacherId?, scope?: "one" \| "following", ignoreConflicts? }` → `Lesson & { changed, holidays }`. A moved lesson that lands on a holiday is cancelled (reason `Bayram: …`) instead of blocking; `holidays` counts them. `following` changes this lesson and the later lessons of its `seriesId` that have no attendance (a date change shifts them by the same days) and gives them a new `seriesId`; earlier lessons and lessons with attendance are never touched. `422`/`409` as above |
 | POST | `/lessons/{id}/cancel`, `/lessons/{id}/restore`, `/lessons/check` | |
 | GET, PUT | `/lessons/{id}/sheet` | GET: own lesson (teacher) or `attendance.read` → `LessonSheet { lesson, records: SheetRecord[] (mark null until saved), editable, saved, editableUntil }`; GET never creates records. PUT: `attendance.write` — teacher on own lesson until lesson date + `attendanceEditDays`, director any held lesson; every roster student must be marked (422). Pilot: grades, topic and homework in the body are ignored (no `grades.write`/`lessons.content`); existing values are kept |
+| GET | `/attendance/journal?from=&to=&branchId=&groupId=` | `attendance.read` (director, manager; v2.7) — read-only journal: `AttendanceJournal { from, to, rows: AttendanceJournalRow[], totals { lessons, taken, missing, notStarted, absent } }`. One row per non-cancelled lesson: date, time, group, course, branch, teacher, room, students, `status` `taken` | `missing` (started, no attendance) | `not_started`, `absent` (null unless taken), `late`. Defaults to today; range at most 62 days (`422`). No money. |
 
 ## Dashboards and reports
 | Method | Path | Permission | Shape |
 | --- | --- | --- | --- |
-| GET | `/dashboards/admin?branchId=` | `reports.branch` or `reports.network` | `AdminDashboard`: today's and upcoming lessons, conflicts, missing attendance, free rooms, `newStudents`, `atRisk` (attendance < 75 % in 30 days); for finance roles `finance { receivedToday, overdue[], dueToday[], upcoming[] (DebtRow, 6 each), counts }` |
+| GET | `/dashboards/admin?branchId=` | `reports.branch` or `reports.network` | `AdminDashboard`: today's and upcoming lessons, conflicts, missing attendance, free rooms, `newStudents`, `atRisk` (attendance < 75 % in 30 days); for finance roles `finance { receivedToday, overdue[], dueToday[], upcoming[] (DebtRow, 6 each), counts }` `freeRoomsNow[].freeUntil` is the next lesson start `HH:MM`, or `null` = free until the end of the day (v2.7). |
 | GET | `/reports/admin?days=&branchId=` | `reports.branch` or `.network` | `AdminReport` |
 | GET | `/reports/branch?branchId=&months=` | `reports.network` (any) / `reports.branch` (own) | `BranchReport` |
 | GET | `/reports/network?months=` | `reports.network` | `NetworkReport` |
