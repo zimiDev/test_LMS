@@ -8,7 +8,7 @@ import { useApi } from "@/api/hooks";
 import { useAuth } from "@/app/auth";
 import { Avatar, DataTable, FilterSelect, Money, MoneyBadge, Page, PageHeader, Panel, RateBadge, SearchInput, Segmented, Toolbar, fmt, useDebounced, useUrlState, type Column } from "@/components/kit";
 import { Button } from "@/components/ui/button";
-import { exportXlsx } from "@/lib/exportXlsx";
+import { downloadWorksheet } from "@/lib/excel";
 import { useBranches, useCourses, useGroups } from "@/features/shared/refs";
 import { PaymentDialog } from "@/features/finance/components";
 import { RegisterDrawer } from "./RegisterDrawer";
@@ -47,7 +47,7 @@ export default function StudentsPage() {
 
   const exportRows = async () => {
     const all = await api.students.list({ ...query, page: 1, pageSize: 500 });
-    exportXlsx([["ID", tl("Familiya"), tl("Ism"), tl("Telefon"), tl("Guruhlar"), ...(attendance ? [tl("Davomat %")] : []), ...(money ? [tl("Qarz"), tl("Muddati o'tgan"), tl("Avans")] : [])],
+    downloadWorksheet([["ID", tl("Familiya"), tl("Ism"), tl("Telefon"), tl("Guruhlar"), ...(attendance ? [tl("Davomat %")] : []), ...(money ? [tl("Qarz"), tl("Muddati o'tgan"), tl("Avans")] : [])],
       ...all.items.map((s) => [s.code, s.lastName, s.firstName, s.phone, s.groupNames.join(", "), ...(attendance ? [s.attendanceRate] : []), ...(money && s.account ? [s.account.debt, s.account.overdue, s.account.credit] : [])])], "oquvchilar.xlsx");
   };
   const filters: { value: Filter; label: string }[] = [{ value: "all", label: tl("Hammasi") }, { value: "new", label: tl("Yangi") }, ...(money ? [{ value: "debtors" as Filter, label: tl("Qarzdorlar") }] : []), ...(attendance ? [{ value: "risk" as Filter, label: tl("Davomati past") }] : []), { value: "frozen", label: tl("Muzlatilgan") }];

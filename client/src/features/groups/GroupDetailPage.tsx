@@ -9,7 +9,7 @@ import { ConfirmDialog, DataTable, EmptyState, ErrorState, Field, FilterSelect, 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { exportXlsx } from "@/lib/exportXlsx";
+import { downloadWorksheet } from "@/lib/excel";
 import { useRooms, useTeachers } from "@/features/shared/refs";
 import { StatusDialog, TransferDialog } from "@/features/students/EnrollmentDialogs";
 import { LessonDialog } from "@/features/timetable/LessonDialog";
@@ -106,7 +106,7 @@ function Journal({ groupId, groupName }: { groupId: string; groupName: string })
   if (!journal.data) return <PageLoading />;
   const lessons = journal.data.lessons.slice(-12);
   const cell = (l: string, s: string) => journal.data!.cells[`${l}:${s}`];
-  const exportRows = () => exportXlsx([[tl("O'quvchi"), ...lessons.map((l) => l.date)], ...journal.data!.students.map((s) => [s.name, ...lessons.map((l) => { const c = cell(l.id, s.id); return c ? MARK[c.mark][0] : ""; })])], `jurnal-${groupName}.xlsx`);
+  const exportRows = () => downloadWorksheet([[tl("O'quvchi"), ...lessons.map((l) => l.date)], ...journal.data!.students.map((s) => [s.name, ...lessons.map((l) => { const c = cell(l.id, s.id); return c ? MARK[c.mark][0] : ""; })])], `jurnal-${groupName}.xlsx`);
   return (
     <Panel title={tl("Davomat jurnali (oxirgi 12 dars)")} actions={<Button size="sm" variant="outline" onClick={exportRows}><Download />{tl("Excel")}</Button>}>
       {lessons.length === 0 ? <EmptyState title={tl("Hali o'tilgan dars yo'q")} /> : (

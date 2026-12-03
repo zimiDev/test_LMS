@@ -12,7 +12,7 @@ import { useApi } from "@/api/hooks";
 import { useAuth } from "@/app/auth";
 import { DataTable, FilterSelect, Money, Page, PageHeader, Panel, SearchInput, Segmented, Toolbar, fmt, useDebounced, useUrlState, type Column } from "@/components/kit";
 import { Button } from "@/components/ui/button";
-import { exportXlsx } from "@/lib/exportXlsx";
+import { downloadWorksheet } from "@/lib/excel";
 import { useBranches } from "@/features/shared/refs";
 import { cn } from "@/lib/utils";
 import { DebtBadge, PaymentDialog, Stat, dueText } from "./components";
@@ -43,7 +43,7 @@ export default function DebtsPage() {
   ];
   const exportRows = async () => {
     const all = await api.finance.debts({ ...query, page: 1, pageSize: 500 });
-    exportXlsx([[tl("O'quvchi ID"), tl("O'quvchi"), tl("Filial"), tl("Telefon"), tl("Vasiy telefoni"), tl("Kurs"), tl("Qarz"), tl("Muddati o'tgan"), tl("To'lov muddati"), tl("Kechikish (kun)"), tl("Qarz boshlangan"), tl("Oxirgi to'lov"), tl("Oxirgi to'lov summasi")],
+    downloadWorksheet([[tl("O'quvchi ID"), tl("O'quvchi"), tl("Filial"), tl("Telefon"), tl("Vasiy telefoni"), tl("Kurs"), tl("Qarz"), tl("Muddati o'tgan"), tl("To'lov muddati"), tl("Kechikish (kun)"), tl("Qarz boshlangan"), tl("Oxirgi to'lov"), tl("Oxirgi to'lov summasi")],
       ...all.items.map((r) => [r.studentCode, r.studentName, r.branchName, r.phone, r.guardianPhone, r.courses, r.debt, r.overdue, r.oldestDueDate ? fmt.date(r.oldestDueDate) : "", r.overdueDays, r.debtStartDate ? fmt.date(r.debtStartDate) : "", r.lastPaymentDate ? fmt.date(r.lastPaymentDate) : "", r.lastPaymentAmount])], "qarzdorlar.xlsx");
   };
 

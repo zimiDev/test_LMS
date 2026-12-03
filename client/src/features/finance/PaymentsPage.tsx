@@ -10,7 +10,7 @@ import { DataTable, Drawer, FilterSelect, Money, Page, PageHeader, Panel, RowLin
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { exportXlsx } from "@/lib/exportXlsx";
+import { downloadWorksheet } from "@/lib/excel";
 import { useBranches, usePaymentMethods } from "@/features/shared/refs";
 import { CorrectDialog, PaymentDialog, Receipt, VoidDialog, printReceipt } from "./components";
 
@@ -52,7 +52,7 @@ export default function PaymentsPage() {
   ];
   const exportRows = async () => {
     const all = await api.finance.payments({ ...query, page: 1, pageSize: 500 });
-    exportXlsx([[tl("Tranzaksiya ID"), tl("Kvitansiya"), tl("Sana"), tl("O'quvchi ID"), tl("O'quvchi"), tl("Filial"), tl("Kurs"), tl("Usul"), tl("Ref."), tl("Turi"), tl("Summa"), tl("Holat"), tl("Administrator")],
+    downloadWorksheet([[tl("Tranzaksiya ID"), tl("Kvitansiya"), tl("Sana"), tl("O'quvchi ID"), tl("O'quvchi"), tl("Filial"), tl("Kurs"), tl("Usul"), tl("Ref."), tl("Turi"), tl("Summa"), tl("Holat"), tl("Administrator")],
       ...all.items.map((p) => [p.id, p.receiptNo, fmt.date(p.date), p.studentCode, p.studentName, p.branchName, p.courseName, p.methodName, p.reference, p.kind === "refund" ? tl("Qaytarish") : tl("To'lov"), p.kind === "refund" ? -p.amount : p.amount, p.status === "voided" ? tl("Bekor qilingan") : tl("Faol"), p.createdByName])], `tolovlar-${from}-${to}.xlsx`);
   };
 

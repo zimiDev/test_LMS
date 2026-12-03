@@ -1,6 +1,9 @@
 node_modules
 dist
 .DS_Store
-server/public
 vite.config.ts.*
 *.tar.gz
+
+# Claude Code local session files
+.claude/settings.local.json
+.claude/scheduled_tasks.lock

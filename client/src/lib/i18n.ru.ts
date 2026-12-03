@@ -1148,6 +1148,7 @@ export const RU: Record<string, string> = {
  "Qoldirilgan": "Пропуски",
  "Qolgan avans:": "Остаток аванса:",
  "Qolgan kunlar": "Оставшиеся дни",
+ "Tayyorlanmagan": "Не подготовлен",
  "Qoralama": "Черновик",
  "Qoralama har safar joriy ma'lumotlardan qayta hisoblanadi. Tasdiqlangan oy yopiladi: unga to'lov kiritib yoki o'zgartirib bo'lmaydi — faqat \"Tuzatish versiyasi\" orqali.": "Черновик каждый раз пересчитывается из текущих данных. Утверждённый месяц закрывается: в него нельзя добавить или изменить оплату — только через «Исправленную версию».",
  "Qoralama joriy ma'lumotlardan yangilandi": "Черновик обновлён из текущих данных",

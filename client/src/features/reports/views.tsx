@@ -2,13 +2,13 @@
 import type { AdminReport, BranchReport, NetworkReport, TeacherReport } from "@/api/contracts";
 import { Bars } from "@/components/Bars";
 import { DataTable, EmptyState, Kpi, KpiRow, Meter, Panel, RateBadge, Segmented, fmt } from "@/components/kit";
-import { exportXlsx } from "@/lib/exportXlsx";
+import { downloadWorksheet } from "@/lib/excel";
 import { Button } from "@/components/ui/button";
 import { Download } from "lucide-react";
 
 import { tl } from "@/lib/i18n";
 export function ExportButton({ rows, file }: { rows: (string | number | null)[][]; file: string }) {
-  return <Button variant="outline" onClick={() => exportXlsx(rows, file)}><Download />{tl("Excel")}</Button>;
+  return <Button variant="outline" onClick={() => downloadWorksheet(rows, file)}><Download />{tl("Excel")}</Button>;
 }
 
 export function BranchKpis({ r }: { r: BranchReport }) {
