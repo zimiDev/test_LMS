@@ -88,6 +88,11 @@ const NATIONAL_HOLIDAYS: [string, string][] = [["01-01", "Yangi yil"], ["03-08",
 export function buildSeed(now = new Date()): MockDb {
   const rand = mulberry32(20261130);
   const pick = <T,>(xs: T[]) => xs[Math.floor(rand() * xs.length)];
+  // Preserve the four seeded draws but use an intentionally dummy prefix.
+  const demoPhone = () => {
+    rand();
+    return `+998 00 ${100 + Math.floor(rand() * 899)} ${10 + Math.floor(rand() * 89)} ${10 + Math.floor(rand() * 89)}`;
+  };
   const today = new Date(now); today.setHours(0, 0, 0, 0);
   const todayIso = isoDate(today);
   const nowIso = now.toISOString();
@@ -127,12 +132,12 @@ export function buildSeed(now = new Date()): MockDb {
   ];
   const fee = (courseId: string) => courses.find((c) => c.id === courseId)!.monthlyFee!;
   const teachers: Teacher[] = [
-    { id: "t-karimova", firstName: "Dilnoza", lastName: "Karimova", middleName: "Anvarovna", phone: "+998 90 111 22 01", email: "d.karimova@kingdom.uz", branchId: "b-chi", subjects: ["Ingliz tili", "IELTS"], maxWeeklyHours: 20, active: true },
-    { id: "t-ashurov", firstName: "Temur", lastName: "Ashurov", middleName: "Rustamovich", phone: "+998 90 111 22 06", email: "t.ashurov@kingdom.uz", branchId: "b-chi", subjects: ["Speaking club", "Kids English", "Ingliz tili"], maxWeeklyHours: 20, active: true },
-    { id: "t-rahimov", firstName: "Jasur", lastName: "Rahimov", middleName: "Akmalovich", phone: "+998 90 111 22 02", email: "j.rahimov@kingdom.uz", branchId: "b-yun", subjects: ["Python"], maxWeeklyHours: 20, active: true },
-    { id: "t-sobirov", firstName: "Bekzod", lastName: "Sobirov", middleName: "Farhodovich", phone: "+998 90 111 22 04", email: "b.sobirov@kingdom.uz", branchId: "b-yun", subjects: ["HTML/CSS", "JavaScript"], maxWeeklyHours: 20, active: true },
-    { id: "t-usmonova", firstName: "Malika", lastName: "Usmonova", middleName: "Olimovna", phone: "+998 90 111 22 03", email: "m.usmonova@kingdom.uz", branchId: "b-sam", subjects: ["Matematika"], maxWeeklyHours: 20, active: true },
-    { id: "t-ergasheva", firstName: "Nilufar", lastName: "Ergasheva", middleName: "Baxtiyorovna", phone: "+998 90 111 22 05", email: "n.ergasheva@kingdom.uz", branchId: "b-sam", subjects: ["Rus tili"], maxWeeklyHours: 20, active: true },
+    { id: "t-karimova", firstName: "Dilnoza", lastName: "Karimova", middleName: "Anvarovna", phone: "+998 00 111 22 01", email: "d.karimova@example.invalid", branchId: "b-chi", subjects: ["Ingliz tili", "IELTS"], maxWeeklyHours: 20, active: true },
+    { id: "t-ashurov", firstName: "Temur", lastName: "Ashurov", middleName: "Rustamovich", phone: "+998 00 111 22 06", email: "t.ashurov@example.invalid", branchId: "b-chi", subjects: ["Speaking club", "Kids English", "Ingliz tili"], maxWeeklyHours: 20, active: true },
+    { id: "t-rahimov", firstName: "Jasur", lastName: "Rahimov", middleName: "Akmalovich", phone: "+998 00 111 22 02", email: "j.rahimov@example.invalid", branchId: "b-yun", subjects: ["Python"], maxWeeklyHours: 20, active: true },
+    { id: "t-sobirov", firstName: "Bekzod", lastName: "Sobirov", middleName: "Farhodovich", phone: "+998 00 111 22 04", email: "b.sobirov@example.invalid", branchId: "b-yun", subjects: ["HTML/CSS", "JavaScript"], maxWeeklyHours: 20, active: true },
+    { id: "t-usmonova", firstName: "Malika", lastName: "Usmonova", middleName: "Olimovna", phone: "+998 00 111 22 03", email: "m.usmonova@example.invalid", branchId: "b-sam", subjects: ["Matematika"], maxWeeklyHours: 20, active: true },
+    { id: "t-ergasheva", firstName: "Nilufar", lastName: "Ergasheva", middleName: "Baxtiyorovna", phone: "+998 00 111 22 05", email: "n.ergasheva@example.invalid", branchId: "b-sam", subjects: ["Rus tili"], maxWeeklyHours: 20, active: true },
   ];
   const groupStart = isoDate(addDays(today, -125));
   const G = (id: string, name: string, courseId: string, branchId: string, teacherId: string, roomId: string, days: number[], startTime: string, capacity: number, durationMinutes = 90): Group =>
@@ -170,8 +175,8 @@ export function buildSeed(now = new Date()): MockDb {
     const s: Student = {
       id: `s-${studentSeq}`, code: `KE-${String(10000 + studentSeq)}`, firstName: first, lastName, middleName: `${father}${female ? "ovna" : "ovich"}`,
       birthDate: isoDate(new Date(2006 + Math.floor(rand() * 10), Math.floor(rand() * 12), 1 + Math.floor(rand() * 27))),
-      phone: `+998 9${Math.floor(rand() * 10)} ${100 + Math.floor(rand() * 899)} ${10 + Math.floor(rand() * 89)} ${10 + Math.floor(rand() * 89)}`,
-      guardianName: `${last} ${father}`, guardianPhone: `+998 9${Math.floor(rand() * 10)} ${100 + Math.floor(rand() * 899)} ${10 + Math.floor(rand() * 89)} ${10 + Math.floor(rand() * 89)}`,
+      phone: demoPhone(),
+      guardianName: `${last} ${father}`, guardianPhone: demoPhone(),
       branchId, status: "active", registeredAt: addDays(today, -daysAgo).toISOString(), registeredByName: ADMIN_OF[branchId][1], notes: "",
     };
     students.push(s);
@@ -251,15 +256,15 @@ export function buildSeed(now = new Date()): MockDb {
   lessons.push({ id: `l-${lessons.length + 1}`, groupId: "g-ielts", courseId: "c-ielts", branchId: "b-chi", teacherId: "t-karimova", roomId: "r-103", date: isoDate(wed), start: "14:00", end: "15:30", topic: "Qo'shimcha dars: Mock test", homework: "", status: "scheduled", cancelReason: "", attendanceTaken: false, seriesId: null });
 
   const applications: Application[] = [
-    { id: "a-1", fullName: "Xasanova Gulnoza", phone: "+998 90 777 12 34", courseId: "c-eng", branchId: "b-chi", preferredTime: "Se, Pa kechqurun", source: "Instagram", createdAt: addDays(today, -2).toISOString(), status: "new" },
-    { id: "a-2", fullName: "Normatov Shohruh", phone: "+998 93 210 44 01", courseId: "c-ielts", branchId: "b-chi", preferredTime: "Dam olish kuni", source: "Tavsiya", createdAt: addDays(today, -9).toISOString(), status: "new" },
-    { id: "a-3", fullName: "Sultonova Zarina", phone: "+998 97 300 66 18", courseId: "c-kids", branchId: "b-chi", preferredTime: "Du, Ju 16:00", source: "Telefon", createdAt: addDays(today, -1).toISOString(), status: "new" },
-    { id: "a-4", fullName: "Ismoilov Asadbek", phone: "+998 99 145 23 70", courseId: "c-eng", branchId: "b-chi", preferredTime: "Ertalab", source: "Sayt", createdAt: addDays(today, -16).toISOString(), status: "new" },
-    { id: "a-5", fullName: "Jo'rayev Behruz", phone: "+998 90 552 81 09", courseId: "c-py", branchId: "b-yun", preferredTime: "Se, Pa 16:00", source: "Instagram", createdAt: addDays(today, -4).toISOString(), status: "new" },
+    { id: "a-1", fullName: "Xasanova Gulnoza", phone: "+998 00 777 12 34", courseId: "c-eng", branchId: "b-chi", preferredTime: "Se, Pa kechqurun", source: "Instagram", createdAt: addDays(today, -2).toISOString(), status: "new" },
+    { id: "a-2", fullName: "Normatov Shohruh", phone: "+998 00 210 44 01", courseId: "c-ielts", branchId: "b-chi", preferredTime: "Dam olish kuni", source: "Tavsiya", createdAt: addDays(today, -9).toISOString(), status: "new" },
+    { id: "a-3", fullName: "Sultonova Zarina", phone: "+998 00 300 66 18", courseId: "c-kids", branchId: "b-chi", preferredTime: "Du, Ju 16:00", source: "Telefon", createdAt: addDays(today, -1).toISOString(), status: "new" },
+    { id: "a-4", fullName: "Ismoilov Asadbek", phone: "+998 00 145 23 70", courseId: "c-eng", branchId: "b-chi", preferredTime: "Ertalab", source: "Sayt", createdAt: addDays(today, -16).toISOString(), status: "new" },
+    { id: "a-5", fullName: "Jo'rayev Behruz", phone: "+998 00 552 81 09", courseId: "c-py", branchId: "b-yun", preferredTime: "Se, Pa 16:00", source: "Instagram", createdAt: addDays(today, -4).toISOString(), status: "new" },
   ];
   const materials: Material[] = courses.flatMap((c, i) => [
-    { id: `m-${i * 2 + 1}`, courseId: c.id, title: `${c.name}: kurs dasturi`, url: "https://kingdom.uz/materials/syllabus.pdf", kind: "file" as const, addedAt: addDays(today, -40).toISOString() },
-    { id: `m-${i * 2 + 2}`, courseId: c.id, title: `${TOPICS[c.id][3]} — qo'shimcha material`, url: "https://kingdom.uz/materials/extra", kind: "link" as const, addedAt: addDays(today, -3).toISOString() },
+    { id: `m-${i * 2 + 1}`, courseId: c.id, title: `${c.name}: kurs dasturi`, url: "https://example.invalid/materials/syllabus.pdf", kind: "file" as const, addedAt: addDays(today, -40).toISOString() },
+    { id: `m-${i * 2 + 2}`, courseId: c.id, title: `${TOPICS[c.id][3]} — qo'shimcha material`, url: "https://example.invalid/materials/extra", kind: "link" as const, addedAt: addDays(today, -3).toISOString() },
   ]);
 
   // ---- money ---------------------------------------------------------------------------
@@ -339,7 +344,7 @@ export function buildSeed(now = new Date()): MockDb {
 
   const firstStudent = students[0];
   const U = (id: string, username: string, fullName: string, role: User["role"], branchId: string | null, personId: string | null): User =>
-    ({ id, username, fullName, role, branchId, personId, active: true, email: `${username.replace(".demo", "")}@kingdom.uz`, lastLoginAt: null });
+    ({ id, username, fullName, role, branchId, personId, active: true, email: `${username.replace(".demo", "")}@example.invalid`, lastLoginAt: null });
   const users: User[] = [
     U("u-director", "director.demo", "Yo'ldoshev Anvar", "director", null, null),
     U("u-manager", "manager.demo", "Xolmatov Rustam", "manager", null, null),
