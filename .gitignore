@@ -7,3 +7,8 @@ vite.config.ts.*
 # Claude Code local session files
 .claude/settings.local.json
 .claude/scheduled_tasks.lock
+
+# Local environment configuration (never commit credentials)
+.env
+.env.*
+!.env.example
