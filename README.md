@@ -39,7 +39,7 @@ Entry points: `client/index.html` → `client/src/main.tsx` → `client/src/App.
 | `npm test` | Billing engine + role/workflow contract tests (Vitest) |
 | `node scripts/ui-check.mjs <dir> [--quick] [--lang ru]` | Browser verification of the built app (Playwright + Edge/Chromium): screenshots, workflows, Excel check, button sweep, translations, performance. Run `npm run build` first |
 
-Demo data lives in the browser's storage; reset it from the login page.
+Demo data lives in the browser's storage; reset it from the login page. The seeded contact fields use an intentionally dummy telephone prefix and `example.invalid` email/material domains. Existing browser data is not overwritten automatically; reset the mock to load the updated fixtures. Do not add real student, staff or customer information to this public demo.
 
 ### Connecting the real backend
 
