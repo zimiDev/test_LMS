@@ -9,6 +9,8 @@ import type {
   AdminDashboard, AttendanceJournal, BalanceSummary, Enrollment, GroupRow, Lesson, LessonRow, LessonSheet, MonthlyReport, MonthlyReportSummary, Paged, PaymentRow, Session, StudentAccount, StudentProgress, StudentRow,
 } from "@/api/contracts";
 import type { DebtsPage, PaymentsPage, RegisterResult } from "@/api/endpoints";
+import { buildMonthlyReport } from "./accounting";
+import { buildSeed } from "./seed";
 import { handleMockRequest, resetMockDb } from "./server";
 
 type Opts = { query?: Record<string, unknown>; body?: unknown };
@@ -368,6 +370,14 @@ describe("monthly accounting workbook", () => {
     expect(r.sheets[5].rows).toEqual([]);
     expect(r.sheets[5].note).toBeTruthy();
     expect(r.totals.expenses).toBeNull();
+  });
+  it("balances when an advance is paid just before the student is registered", () => {
+    // On this date the seed has a December advance from a student registered on January 1.
+    const db = buildSeed(new Date(2027, 0, 2, 10));
+    const late = db.students.find((s) => s.registeredAt.slice(0, 10) > "2026-12-31" && db.payments.some((p) => p.studentId === s.id && p.status === "active" && p.date <= "2026-12-31"));
+    expect(late).toBeDefined();
+    const r = buildMonthlyReport(db, "2026-12", null);
+    r.checks.forEach((c) => expect(c, c.label).toMatchObject({ ok: true }));
   });
   it("shows a receipt split over two courses as allocations and counts it once", () => {
     const admin = as("admin.demo"), d = as("director.demo");

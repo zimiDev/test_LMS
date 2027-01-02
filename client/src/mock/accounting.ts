@@ -38,7 +38,9 @@ export function buildMonthlyReport(db: MockDb, month: string, branchId: string |
   const enrLabel = (id: string | null) => { const e = enrollment(id); return e ? `${course(e.courseId)} · ${group(e.groupId)}` : "—"; };
   const method = (id: string) => db.paymentMethods.find((m) => m.id === id)?.name ?? id;
 
-  const students = db.students.filter((s) => inB(s.branchId) && s.registeredAt.slice(0, 10) <= E);
+  // A receipt can be dated before the registration day (an advance at the end of the month), so anyone who has paid by then counts too.
+  const paidBy = new Set(db.payments.filter((p) => p.status === "active" && p.date <= E).map((p) => p.studentId));
+  const students = db.students.filter((s) => inB(s.branchId) && (s.registeredAt.slice(0, 10) <= E || paidBy.has(s.id)));
   const accE = new Map(students.map((s) => [s.id, accountOf(db, s.id, E)]));
   const accP = new Map(students.map((s) => [s.id, accountOf(db, s.id, before)]));
   const monthObs = students.flatMap((s) => accE.get(s.id)!.obligations.filter((o) => o.month === month && o.status !== "frozen"));
